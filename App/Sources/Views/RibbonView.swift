@@ -45,17 +45,27 @@ struct RibbonView: View {
             switch phase {
             case .active(let location):
                 hoverX = location.x
-                if let point = Self.point(at: location.x, width: currentWidth, points: points) {
-                    hoverText = "↓ \(FriendlyBytes.rate(UInt64(point.down)))   ↑ \(FriendlyBytes.rate(UInt64(point.up)))"
-                }
+                updateHover(at: location.x, points: points)
             case .ended:
                 hoverX = nil
                 hoverText = nil
             }
         }
+        .onChange(of: points.last?.time) { _, _ in
+            if let hoverX { updateHover(at: hoverX, points: points) }
+        }
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { currentWidth = $0 }
         .accessibilityElement()
         .accessibilityLabel("Live activity over the last minute")
+    }
+
+    private func updateHover(at x: CGFloat, points: [RibbonPoint]) {
+        guard let point = Self.point(at: x, width: currentWidth, points: points) else {
+            hoverText = nil
+            return
+        }
+        let clock = point.time.formatted(.dateTime.hour().minute().second())
+        hoverText = "\(clock)  ·  ↓ \(FriendlyBytes.rate(UInt64(point.down)))   ↑ \(FriendlyBytes.rate(UInt64(point.up)))"
     }
 
     /// A soft triangular blur over five seconds: calm swells rather than a jittery line.
@@ -78,7 +88,9 @@ struct RibbonView: View {
         guard let last = points.last, width > 0 else { return nil }
         let right = last.time
         let time = right.addingTimeInterval(-window * Double(1 - x / width))
-        return points.min { abs($0.time.timeIntervalSince(time)) < abs($1.time.timeIntervalSince(time)) }
+        guard let nearest = points.min(by: { abs($0.time.timeIntervalSince(time)) < abs($1.time.timeIntervalSince(time)) }),
+              abs(nearest.time.timeIntervalSince(time)) < 1.5 else { return nil }
+        return nearest
     }
 
     static func draw(in canvas: inout GraphicsContext, size: CGSize, points: [RibbonPoint], colors: [Color],
@@ -90,13 +102,12 @@ struct RibbonView: View {
         func x(_ time: Date) -> CGFloat { CGFloat(time.timeIntervalSince(left) / window) * size.width }
         func height(_ value: Double) -> CGFloat { CGFloat(pow(min(max(value, 0) / scale, 1), 0.62)) * half }
 
-        guard points.count >= 2 else {
-            var line = Path()
-            line.move(to: CGPoint(x: 0, y: mid))
-            line.addLine(to: CGPoint(x: size.width, y: mid))
-            canvas.stroke(line, with: .color(.secondary.opacity(0.25)), lineWidth: 1)
-            return
-        }
+        var line = Path()
+        line.move(to: CGPoint(x: 0, y: mid))
+        line.addLine(to: CGPoint(x: size.width, y: mid))
+        canvas.stroke(line, with: .linearGradient(Gradient(colors: [.clear, .waveCyan.opacity(0.5), .wavePurple.opacity(0.45), .clear]),
+                                                   startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)), lineWidth: 1)
+        guard points.count >= 2, size.width > 0 else { return }
         let downs = smoothed(points.map(\.down))
         let ups = smoothed(points.map(\.up))
         let tops = points.indices.map { CGPoint(x: x(points[$0].time), y: mid - max(0.6, height(downs[$0]))) }
@@ -142,7 +153,15 @@ struct RibbonView: View {
                 var marker = Path()
                 marker.move(to: CGPoint(x: hoverX, y: 4))
                 marker.addLine(to: CGPoint(x: hoverX, y: size.height - 4))
-                layer.stroke(marker, with: .color(.primary.opacity(0.18)), style: StrokeStyle(lineWidth: 1, lineCap: .round))
+                layer.stroke(marker, with: .color(.deepInk.opacity(0.5)), style: StrokeStyle(lineWidth: 1, lineCap: .round))
+                if let closest = tops.indices.min(by: { abs(tops[$0].x - hoverX) < abs(tops[$1].x - hoverX) }),
+                   abs(tops[closest].x - hoverX) < 8 {
+                    for edge in [tops[closest], bottoms[closest]] {
+                        let bead = Path(ellipseIn: CGRect(x: hoverX-3, y: edge.y-3, width: 6, height: 6))
+                        layer.fill(bead, with: .color(.pane))
+                        layer.stroke(bead, with: .color(.currentBlue), lineWidth: 1.45)
+                    }
+                }
             }
 
             // The oldest seconds fade out at the left edge, so the ribbon flows in from nowhere.

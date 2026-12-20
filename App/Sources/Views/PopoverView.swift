@@ -12,24 +12,45 @@ struct PopoverView: View {
     @State private var ribbonHover: String?
 
     var body: some View {
-        VStack(spacing: 12) {
-            BigNumberView(bytes: model.today.total, caption: "today", size: 54, override: ribbonHover, topApp: model.topAppToday)
-                .padding(.top, 24)
+        VStack(spacing: 10) {
+            HStack(spacing: 6) {
+                WaveMark()
+                Text("Data Monitor").font(.system(size: 14, weight: .bold, design: .rounded))
+                Spacer()
+                LiveSpeed(rate: model.currentRate)
+            }
+            .padding(.top, 16)
+            .padding(.horizontal, 20)
+            BigNumberView(bytes: model.today.total, caption: "Data used today", size: 54,
+                          override: ribbonHover, group: model.todayGroup, breakdown: model.today)
+                .onTapGesture { model.showToday(); openWindow() }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { model.showToday(); openWindow() }
+                .padding(.top, 3)
+                .padding(.horizontal, 16)
+            if let warning = model.warning {
+                Label(warning, systemImage: "exclamationmark.circle")
+                    .font(.caption).foregroundStyle(Color.softInk).padding(.horizontal)
+            }
             RibbonView(height: 78, hoverText: $ribbonHover)
             ActiveAppsRow(openApp: openApp)
             HStack {
                 Button(action: openWindow) {
-                    Label("Open", systemImage: "macwindow")
+                    Label("Open monitor", systemImage: "arrow.up.right")
                         .padding(.horizontal, 4)
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(WaterButton(prominent: true))
                 Spacer()
                 SettingsMenu(model: model, dismiss: dismiss)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 16)
         }
-        .frame(width: 332)
+        .frame(width: 346)
+        .foregroundStyle(Color.deepInk)
+        .background(WaterBackdrop(quiet: true))
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color.lineInk.opacity(0.21)))
         .environment(model)
         .environment(\.animationsActive, model.isPopoverOpen)
         .developmentOverrides()
@@ -61,7 +82,7 @@ struct ActiveAppsRow: View {
             let present = Set(slots.map(\.id))
             let quiet = model.todayByApp.sorted { $0.value.total > $1.value.total }
                 .compactMap { model.identity(forKey: $0.key) }
-                .filter { !present.contains($0.key) && $0.key != AppIdentity.macSystem.key }
+                .filter { !present.contains($0.key) && $0.isIdentified }
             for identity in quiet.prefix(3 - slots.count) {
                 slots.append(Slot(identity: identity, level: 0, active: false))
             }
@@ -83,6 +104,8 @@ struct ActiveAppsRow: View {
                     .contentShape(Circle())
                     .onHover { hovered = $0 ? slot.id : (hovered == slot.id ? nil : hovered) }
                     .onTapGesture { openApp(slot.identity) }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { openApp(slot.identity) }
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
                 }
             }
@@ -92,7 +115,7 @@ struct ActiveAppsRow: View {
 
             Text(caption)
                 .font(.system(size: 12, design: .rounded))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.softInk)
                 .frame(height: 16)
                 .contentTransition(.opacity)
                 .animation(.easeInOut(duration: 0.25), value: caption)
@@ -101,10 +124,11 @@ struct ActiveAppsRow: View {
 
     private var caption: String {
         if let hovered, let identity = model.identity(forKey: hovered) ?? slots.first(where: { $0.id == hovered })?.identity {
-            let bytes = model.todayByApp[hovered]?.total ?? 0
+            let bytes = hovered == MonitorModel.allApps.key ? model.today.total : (model.todayByApp[hovered]?.total ?? 0)
             return "\(identity.displayName) · \(FriendlyBytes.format(bytes)) today"
         }
-        return slots.isEmpty ? "All quiet" : ""
+        if slots.isEmpty { return "All quiet" }
+        return slots.contains(where: \.active) ? "Apps using data now" : "Today's active apps"
     }
 }
 
@@ -123,12 +147,11 @@ struct SettingsMenu: View {
             Button("Quit") { NSApp.terminate(nil) }
         } label: {
             Image(systemName: "ellipsis")
-                .frame(width: 18, height: 18)
+                .frame(width: 32, height: 32)
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
+        .buttonStyle(WaterButton(compact: true))
         .fixedSize()
     }
 

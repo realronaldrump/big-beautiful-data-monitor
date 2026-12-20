@@ -29,11 +29,20 @@ final class AppVisuals {
     }
 
     func color(for identity: AppIdentity) -> Color {
-        Color(nsColor: nsColor(for: identity))
+        if identity.kind == .system {
+            switch identity.key {
+            case AppIdentity.gap.key: return .sunset
+            case AppIdentity.unmatched.key, AppIdentity.unresolved.key, AppIdentity.macSystem.key: return .currentBlue
+            case "system.icloud", "system.icloudphotos": return .waveCyan
+            case "system.background", "system.updates": return .wavePurple
+            default: return .lagoon
+            }
+        }
+        return Color(nsColor: nsColor(for: identity))
     }
 
     func color(forKey key: String?, in identities: [String: AppIdentity]) -> Color {
-        guard let key, let identity = identities[key] else { return Color(nsColor: Self.displayColor(IconColor.systemGray)) }
+        guard let key, let identity = identities[key] else { return .currentBlue }
         return color(for: identity)
     }
 

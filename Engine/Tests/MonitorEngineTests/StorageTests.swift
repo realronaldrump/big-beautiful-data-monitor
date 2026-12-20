@@ -18,6 +18,11 @@ func pacific() -> Calendar {
     return calendar
 }
 
+// Retention should run against the same clock as the October fixtures.
+private func fixtureNow() -> Date {
+    pacific().date(from: DateComponents(year: 2026, month: 10, day: 22))!
+}
+
 func temporaryDatabaseURL() -> URL {
     FileManager.default.temporaryDirectory
         .appending(path: "bbdm-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -29,7 +34,7 @@ func temporaryDatabaseURL() -> URL {
     var noon: Date { calendar.date(from: DateComponents(year: 2026, month: 10, day: 21, hour: 12))! }
 
     @Test func savesMinutesAndAnswersDayQueries() throws {
-        let db = try UsageDatabase(inMemoryWith: calendar)
+        let db = try UsageDatabase(inMemoryWith: calendar, now: fixtureNow)
         try db.save([
             summary(noon, [safari: ByteCounts(down: 1_000, up: 100), chrome: ByteCounts(down: 50, up: 5)]),
             summary(noon.addingTimeInterval(60), [safari: ByteCounts(down: 2_000, up: 200)]),
@@ -54,7 +59,7 @@ func temporaryDatabaseURL() -> URL {
     }
 
     @Test func hourlyRowsAlwaysEqualTheMinutesTheyHold() throws {
-        let db = try UsageDatabase(inMemoryWith: calendar)
+        let db = try UsageDatabase(inMemoryWith: calendar, now: fixtureNow)
         var minutes: [MinuteSummary] = []
         for index in 0..<180 {
             minutes.append(summary(noon.addingTimeInterval(Double(index) * 60),
@@ -70,7 +75,7 @@ func temporaryDatabaseURL() -> URL {
     }
 
     @Test func aMinuteSavedInTwoPiecesAddsUp() throws {
-        let db = try UsageDatabase(inMemoryWith: calendar)
+        let db = try UsageDatabase(inMemoryWith: calendar, now: fixtureNow)
         try db.save([summary(noon, [safari: ByteCounts(down: 100, up: 10)], idle: true)])
         try db.save([summary(noon, [safari: ByteCounts(down: 50, up: 5)], idle: false)])
         let row = try db.read { try Row.fetchOne($0, sql: "SELECT bytes_down AS down, bytes_up AS up, idle FROM total_minute")! }
@@ -79,7 +84,7 @@ func temporaryDatabaseURL() -> URL {
     }
 
     @Test func idleBytesAreKeptPerHour() throws {
-        let db = try UsageDatabase(inMemoryWith: calendar)
+        let db = try UsageDatabase(inMemoryWith: calendar, now: fixtureNow)
         try db.save([summary(noon, [safari: ByteCounts(down: 700, up: 0)], idle: true),
                      summary(noon.addingTimeInterval(60), [safari: ByteCounts(down: 300, up: 0)], idle: false)])
         let row = try db.read { try Row.fetchOne($0, sql: "SELECT idle_down, idle_minutes FROM total_hour")! }
@@ -88,7 +93,7 @@ func temporaryDatabaseURL() -> URL {
     }
 
     @Test func maintenanceTrimsOldMinutesButKeepsHours() throws {
-        let db = try UsageDatabase(inMemoryWith: calendar)
+        let db = try UsageDatabase(inMemoryWith: calendar, now: fixtureNow)
         let old = noon.addingTimeInterval(-40 * 24 * 3600)
         try db.save([summary(old, [safari: ByteCounts(down: 500, up: 0)]), summary(noon, [safari: ByteCounts(down: 1, up: 0)])])
         try db.runMaintenance(now: noon)
@@ -113,7 +118,7 @@ func temporaryDatabaseURL() -> URL {
     }
 
     @Test func busiestPartOfDayWaitsForAWeekOfData() throws {
-        let db = try UsageDatabase(inMemoryWith: calendar)
+        let db = try UsageDatabase(inMemoryWith: calendar, now: fixtureNow)
         let evening = calendar.date(from: DateComponents(year: 2026, month: 10, day: 1, hour: 20))!
         try db.save([summary(evening, [safari: ByteCounts(down: 5_000, up: 0)])])
         let safariID = try #require(try db.app(withKey: safari.key)).id
@@ -127,7 +132,7 @@ func temporaryDatabaseURL() -> URL {
     }
 
     @Test func resetEmptiesEverything() throws {
-        let db = try UsageDatabase(inMemoryWith: calendar)
+        let db = try UsageDatabase(inMemoryWith: calendar, now: fixtureNow)
         try db.save([summary(noon, [safari: ByteCounts(down: 1, up: 1)])])
         try db.reset()
         #expect(try db.total(in: db.day(containing: noon)) == .zero)
@@ -205,7 +210,7 @@ func temporaryDatabaseURL() -> URL {
     let icloud = AppIdentity(key: "system.icloud", displayName: "iCloud", kind: .system, symbolName: "icloud")
 
     @Test func explainsTheBiggestSpike() throws {
-        let db = try UsageDatabase(inMemoryWith: calendar)
+        let db = try UsageDatabase(inMemoryWith: calendar, now: fixtureNow)
         var minutes: [MinuteSummary] = []
         for hour in 8..<20 { minutes.append(summary(day.addingTimeInterval(Double(hour) * 3600), [safari: ByteCounts(down: 20_000_000, up: 0)])) }
         minutes.append(summary(day.addingTimeInterval(14 * 3600 + 60), [updates: ByteCounts(down: 6_100_000_000, up: 0)]))
@@ -216,22 +221,22 @@ func temporaryDatabaseURL() -> URL {
     }
 
     @Test func noSpikeOnAnEvenDay() throws {
-        let db = try UsageDatabase(inMemoryWith: calendar)
+        let db = try UsageDatabase(inMemoryWith: calendar, now: fixtureNow)
         try db.save((8..<20).map { summary(day.addingTimeInterval(Double($0) * 3600), [safari: ByteCounts(down: 150_000_000, up: 0)]) })
         #expect(try db.spikeMoment(db.day(containing: day)) == nil)
     }
 
     @Test func saysWhatMovedWhileAway() throws {
-        let db = try UsageDatabase(inMemoryWith: calendar)
+        let db = try UsageDatabase(inMemoryWith: calendar, now: fixtureNow)
         try db.save([summary(day.addingTimeInterval(3 * 3600), [icloud: ByteCounts(down: 900_000_000, up: 300_000_000)], idle: true),
                      summary(day.addingTimeInterval(3 * 3600 + 60), [safari: ByteCounts(down: 50_000_000, up: 0)], idle: true),
                      summary(day.addingTimeInterval(10 * 3600), [safari: ByteCounts(down: 2_000_000_000, up: 0)], idle: false)])
         let away = try #require(try db.awayMoment(db.day(containing: day)))
-        #expect(away.text == "While you were away: 1.3 GB, mostly iCloud")
+        #expect(away.text == "While you were away · 1.3 GB, mostly iCloud")
     }
 
     @Test func comparesToTheSameWeekday() throws {
-        let db = try UsageDatabase(inMemoryWith: calendar)
+        let db = try UsageDatabase(inMemoryWith: calendar, now: fixtureNow)
         var minutes: [MinuteSummary] = []
         for weeks in 1...3 {
             minutes.append(summary(day.addingTimeInterval(Double(-7 * weeks) * 86_400 + 10 * 3600), [safari: ByteCounts(down: 1_000_000_000, up: 0)]))
@@ -245,13 +250,13 @@ func temporaryDatabaseURL() -> URL {
     }
 
     @Test func atMostThreeMoments() throws {
-        let db = try UsageDatabase(inMemoryWith: calendar)
+        let db = try UsageDatabase(inMemoryWith: calendar, now: fixtureNow)
         try db.save([summary(day.addingTimeInterval(3 * 3600), [icloud: ByteCounts(down: 900_000_000, up: 0)], idle: true)])
         #expect(try db.moments(for: day, now: day.addingTimeInterval(2 * 86_400)).count <= 3)
     }
 
     @Test func busiestAppPerDay() throws {
-        let db = try UsageDatabase(inMemoryWith: calendar)
+        let db = try UsageDatabase(inMemoryWith: calendar, now: fixtureNow)
         try db.save([summary(day.addingTimeInterval(3600), [safari: ByteCounts(down: 10, up: 0), chrome: ByteCounts(down: 5, up: 0)]),
                      summary(day.addingTimeInterval(7200), [chrome: ByteCounts(down: 20, up: 0)]),
                      summary(day.addingTimeInterval(86_400 + 3600), [safari: ByteCounts(down: 1, up: 0)])])

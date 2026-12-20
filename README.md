@@ -11,19 +11,31 @@ Logo artwork and its generation prompt are in [Branding](Branding/).
 ## Using it
 
 - **Menu bar.** The small wave rises and falls with live activity. Click it to open the panel.
-- **Panel.** Today's total, a ribbon of the last minute (downloads above the line, uploads below),
-  and the apps active right now. Hover the total for an everyday comparison, hover the ribbon for
+- **Panel.** A labeled daily total and the name and icon of the app using the most data, a ribbon
+  of the last minute (downloads above the line, uploads below), and the apps active right now.
+  Hover the total or its app label for today's downloaded and uploaded amounts; hover the ribbon for
   that second's speed, hover an icon for its name and today's amount. Click an icon for details.
-- **Open** shows the window, with four views:
-  - **Now:** a pond of bubbles, one per active app. Busy apps swell; idle ones fade away.
-  - **Day:** a 24-hour ring, midnight at the top. Hover a petal for that hour; click it to see its apps.
-    Up to three short notes ("Moments") sit underneath; hover one and click the × to dismiss it.
-  - **Month:** one circle per day, sized by that day's total. Click a day to open it.
+- **Open monitor** shows four views with a live speed readout, custom wave navigation, and light and dark appearances.
+  - **Now** shows active apps around a ripple that responds to live activity. Busy apps swell, idle
+    ones fade, and hovering holds a bubble steady for inspection. The center names the leading
+    identifiable app and shows downloads and uploads on hover. Click the total here or in the
+    menu bar panel to jump to today’s Day view.
+  - **Day** shows a ring of local hours with midnight at the top. Hover for the hour’s amount.
+    Click a petal or **Explore hours** to see downloads, uploads, the full app list and the busiest
+    minute or a recording gap. Use the arrows to step between recorded hours. The disclosure control
+    shows each app’s split. Click an app name for its history. **All day** returns to the day.
+    Up to three Moments describe a gap or spike, unusual activity, usage while away or the daily comparison.
+    Click a Moment to investigate it, or hover and click × to dismiss it.
+  - **Month** shows one circle per day, sized by that day’s total. Hover for the daily breakdown,
+    click a day to open it or click the hotspot amount to open the filtered Apps view.
   - **Apps:** every app's data for a period, with the period's total on top. Click the period's name
     to choose a day, week, month, year, all time or a custom range of days; the arrows step to earlier
     or later ones. Click a column title to sort by name, downloads (↓), uploads (↑) or total; click it
     again to reverse the order. Hover an app to see its share of the total; click it for details.
-    A small hotspot icon marks apps that used an iPhone hotspot (hover it for how much).
+    Switch between **All data**, **Hotspot** and **While away** to filter the totals and the app list.
+    Comparisons for periods in progress use completed local hours. The previous period must be covered by history.
+    Click an app to open it for that same period and filter. Switch between days, weeks, months, years
+    and all time, or click a date for the hourly breakdown. **Original selection** restores the starting context.
 - **⋯ menu** in the panel: Open at login, Show speed in menu bar, Reset data, Quit.
 - Shortcuts while the window is in front: ⌘1 to ⌘4 switch views; ⌘W closes the window.
 
@@ -31,7 +43,9 @@ Logo artwork and its generation prompt are in [Branding](Branding/).
 
 - The app: `/Applications/Big Beautiful Data Monitor.app`
 - Its history: `~/Library/Application Support/Big Beautiful Data Monitor/Usage.sqlite`
-  (minute detail for 30 days, hourly totals forever; about 25 MB at most for the minute detail).
+  (minute detail for 30 days, hourly totals and recording interruptions kept until reset).
+  If saving fails, the app retries automatically and attempts to keep a local Usage.sqlite.pending file
+  alongside the database. A quiet menu bar dot and a status line in the panel indicate trouble.
 
 ## Rebuilding after a change
 
@@ -54,10 +68,24 @@ folder; `install.sh` is what puts the real one in Applications.)
 
 ## How it measures
 
-The kernel's interface counters give the true total each second; a long-running `nettop` splits it by
-app every second while a window is open, every 10 seconds otherwise. Each minute the per-app numbers
-are fitted to the true total: packet headers are shared out by usage, and anything left unexplained
-(for example file sharing done inside the kernel) is shown as "Mac system".
+The Mac’s physical network counters give the total each second, including local network transfers.
+A long-running `nettop` samples apps every second with a window open and every 10 seconds otherwise.
+The same reconciliation runs for pending and saved minutes, separately for each network. The app
+shares estimated packet headers by usage. Per-app amounts are estimates. Hotspot activity uses
+the expensive-path signal from macOS. While away uses minutes without keyboard or mouse input.
+
+The top app is the busiest identifiable application. If none can be identified, a named service
+may appear instead. **Source unclear** includes these separate entries in the app list.
+
+- **Unrecognized apps** covers process activity the Mac reported without a recognizable owner.
+- **Unmatched traffic** is the remaining difference after accounting for apps, headers and relays.
+- **During a recording gap** is the counter change detected on resume. It counts toward totals
+  when observed, but has no known app, network or transfer time and never drives the live speed.
+- Older combined “Mac system” amounts stay under **Source unclear**. A gap in retained legacy
+  minutes marks the first minute after a break. Its total cannot tell us how much moved during the break.
+
+Unusual activity compares an app with the preceding week’s recorded days at the same point in the day.
+It requires three recorded days, a nonzero baseline, at least double its average and at least 100 MB extra.
 
 Proxies and VPN tunnels such as AdGuard and Tailscale resend other apps' traffic through their own
 connections, so `nettop` sees those bytes twice. The app recognizes them from their network extension

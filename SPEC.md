@@ -14,39 +14,37 @@ Pretty first, numbers on demand. If a screen looks like a dashboard, it is wrong
 
 - **One big number, one living picture.** Each screen leads with a single figure and a single visual. Everything else is secondary.
 - **Numbers on demand.** No axes, gridlines, legends or tables at rest. Hover or click reveals exact figures.
-- **App icons are the labels.** Use each app's real icon instead of its name wherever possible.
+- **Recognizable apps.** Pair the busiest app's icon with its name in summaries. Activity bubbles can use icons, with names on hover.
 - **Plain words only.** "iCloud", not "cloudd". "Today", not "24h". Words like bytes, throughput, process and interface never appear in the UI.
 - **The ten-second test.** A first-time viewer can say how much was used and by what, without help.
 - **Calm, not busy.** Motion is slow and gentle. Nothing blinks, alerts or asks for attention.
-- **Friendly units.** Auto-scale between KB, MB and GB with at most one decimal. On hover, an optional relatable equivalent such as "about 40 minutes of HD video", based on Netflix's published estimate of roughly 3 GB per hour for HD (confirm the current figure).
+- **Friendly units.** Use KB, MB and GB with at most one decimal in summaries and up to two in detailed amounts. Hover a daily summary for separate downloaded and uploaded totals. Keep the app's name visible while hovering.
 
 ## The experience
 
-Seven pieces, each one glance deep. The main window switches between Now, Day and Month with a quiet segmented control; no sidebar, no toolbar clutter, no settings on screen.
+A custom wave header shows live speed and switches between Now, Day, Month and Apps. The selected section moves with a single aqua highlight.
 
 1. **Menu bar.** A small monochrome wave that gently rises and falls with live activity. Optional setting: show the live speed beside it.
 2. **Popover.** Clicking the menu bar opens a frosted glass panel:
-   - Today's total in large rounded numerals ("2.4 GB") with a small "today" beneath
+   - Today's total in large rounded numerals ("2.4 GB") labeled "Data used today", with the busiest app's name and icon beneath; hover for downloaded and uploaded totals
    - A live ribbon of the last 60 seconds, downloads flowing above a center line and uploads mirrored below
    - The 3 to 5 apps active right now as icons, each with a soft halo that pulses with its live usage
    - One button to open the full window, and a small menu for settings
 3. **Now.** A calm pond of floating glass bubbles, one per active app with its icon inside. Busy apps swell, idle ones shrink and fade away. Tiny particles drift into a bubble for downloads and out of it for uploads, with today's total resting at the center.
-4. **Day.** A 24-hour ring like a clock face, midnight at the top. Each hour is a petal whose length is that hour's usage, tinted by its top app's color, and the current hour grows live. Clicking a petal blooms that hour's app icons around it; arrows step to earlier days.
+4. **Day.** A ring of local hours like a clock face, midnight at the top. Each hour is a petal whose length is that hour's usage, tinted by its top app's color, and the current hour grows live. Click a petal to inspect the selected hour, move between recorded hours, see recording gaps and expand each source. Repeated clock hours stay separate.
 5. **Month.** A calendar of soft circles, each sized by that day's total, with today gently pulsing. Clicking a day opens it in Day.
-6. **App detail.** Clicking any app icon anywhere opens a sheet: the large icon, today and this month, its own small day ring, and one plain line such as "Usually busiest in the evening" once a week of data exists.
-7. **Moments.** At most three one-line cards under the Day ring, generated automatically and dismissible:
-   - The biggest spike, explained: "6.1 GB · macOS update · 2 PM"
-   - While you were away: what moved while the Mac sat idle, and why
-   - Compared to usual: "About a normal Wednesday" or "Twice your usual"
+6. **App detail.** A sheet opens at the clicked hour, date, period and activity filter. The person can compare earlier periods, explore days and hours and return to their original selection.
+7. **Moments.** Up to three dismissible notes explain gaps or spikes, unusual per-app usage, transfers while away and comparisons against prior days. Use “mostly” only for an actual majority.
+8. **Apps.** A sortable breakdown for days, weeks, months, years, all time and custom periods. Show hotspot and while-away subtotals as filters, and compare equivalent elapsed periods through the last completed hour.
 
 ## Look and feel
 
 Think Apple Weather and Fitness rings, not Activity Monitor or a server dashboard.
 
-- **Color.** Each app's color comes from its own icon, computed once and cached. System activity is a soft neutral gray. Surfaces use macOS glass materials, with full light and dark mode.
-- **Type.** SF Pro Rounded for numbers, large and light. Numbers roll smoothly when they change (SwiftUI's numeric text transition). Few labels, all in sentence case.
-- **Motion.** Springs everywhere, nothing linear or jumpy. Drifts and pulses are slow, a few seconds per cycle. With Reduce Motion on, drift becomes gentle fades.
-- **Down and up.** Never labeled with words. Downloads flow toward the app or sit above the line; uploads flow away or sit below, in a lighter shade of the same hue.
+- **Color.** Use a deep blue background in dark mode and a pale aqua surface in light mode, with fine wave lines drawn in SwiftUI. App colors come from their icons. Cyan and lilac distinguish the two directions. Use an amber clock for a recording gap.
+- **Type.** SF Pro Rounded for numbers, with a blue gradient on the main figure. Numbers roll smoothly when they change (SwiftUI's numeric text transition). Few labels, all in sentence case.
+- **Motion.** The central ripple responds to activity, and a hovered bubble holds still. Reduce Motion keeps the ripple still and replaces drift with fades.
+- **Down and up.** Downloads flow toward the app or sit above the line; uploads flow away or sit below, in a lighter shade of the same hue. Hover totals explicitly say "Downloaded" and "Uploaded" alongside directional arrows.
 - **Avoid.** Gridlines, axis labels, legends, pie charts, tables, percentages everywhere, red and green alarm colors, dense sparklines.
 
 ## How it measures
@@ -55,11 +53,11 @@ Two built-in macOS sources and no VPN or network extension: interface counters g
 
 &#91;embedded content: how the app measures · 2 sources, 2 stores\]
 
-The interface counters set the real total, `nettop` splits it by app, and anything unexplained shows as Mac system.
+The interface counters set the total. `nettop` estimates the distribution by app. Separate unrecognized processes, unexplained differences and counter changes across recording gaps. Keep legacy combined records under Source unclear.
 
 1. **The true total.** Read the network interface byte counters in-process every second with `sysctl` and `NET_RT_IFLIST2`, which returns 64-bit counters (the simpler `getifaddrs` counters are 32-bit and wrap at 4 GB). Count physical interfaces only (Wi-Fi, Ethernet, iPhone hotspot) and skip loopback and VPN tunnels (`utun`) so nothing counts twice. This costs almost nothing.
 2. **The per-app split.** Run one long-lived `nettop` child process in logging mode with per-process summaries, delta mode, raw numbers and a fixed sample interval. Parse its CSV output line by line from stdout. One persistent process is far cheaper than launching `nettop` every second.
-3. **Reconcile.** Each minute, compare the app totals with the interface total and show the gap as "Mac system". Every screen then adds up to the real number.
+3. **Reconcile.** Reconcile open and saved minutes by network and direction, with a grace period for late samples. On wake, preserve the counter change as a separate gap with unknown timing and network. Exclude it from instantaneous speeds and spike detection.
 4. **Network type.** Tag each sample with the current network type (Wi-Fi, wired or iPhone hotspot) from `NWPathMonitor`. Every network counts toward the totals, with a quiet icon on days a hotspot was used.
 5. **Idle detection.** Flag minutes with no keyboard or mouse input (`CGEventSource` seconds since last event) so Moments can say what happened while you were away.
 
@@ -84,7 +82,7 @@ Raw data names helper processes, not apps, so attribution is the difference betw
 | mDNSResponder | Network housekeeping |
 | trustd | Security checks |
 
-Anything still unknown rolls into "Mac system" and is logged in debug builds only, never shown as a raw name. Cache results by process ID plus start time (`proc_pidinfo`), since IDs get reused. App icons come from `NSWorkspace`; system rows get simple SF Symbols.
+Anything still unknown rolls into "Unrecognized apps" and is logged in debug builds only, never shown as a raw name. Cache results by process ID plus start time (`proc_pidinfo`), since IDs get reused. App icons come from `NSWorkspace`; system rows get simple SF Symbols.
 
 ## Storage
 
@@ -108,7 +106,7 @@ Target under 1% average CPU and under 80 MB of memory, with no noticeable batter
 | Mac asleep | stopped | stopped | none |
 
 - Changing the per-app interval means restarting the `nettop` child with a new interval. That is cheap and fine.
-- Delta mode means slower sampling loses no bytes. Very short-lived processes may be missed, and the reconcile step counts their bytes as "Mac system".
+- Very short-lived processes may be missed or reported after they exit. Reuse verified helper names only when unambiguous. Show the remaining uncertainty explicitly.
 - Stop sampling on sleep and restart on wake (`NSWorkspace` notifications). Keep sampling when only the display is off, since overnight iCloud and update traffic is part of the story.
 - All parsing and aggregation run off the main thread; the UI reads snapshots.
 - Animation loops (`TimelineView`, `Canvas`) run only while a window is visible.
@@ -123,7 +121,7 @@ The app should never need attention: failures degrade quietly instead of showing
 - **Nothing leaves the Mac.** No accounts, no cloud, no network use of its own.
 - **No permission prompts.** Nothing in v1 needs Location, Full Disk Access or Accessibility.
 - **Launch at login** through `SMAppService`, on by default.
-- **Self-pruning storage** per the retention rules. If the database is ever corrupt, set it aside and start fresh rather than crash.
+- **Self-pruning storage** follows the retention rules. Failed transactions stay pending for retry, with a local recovery journal when disk access permits. Report trouble quietly in the panel. Set corrupt databases aside before starting fresh.
 - **Settings** are only three: launch at login, show live speed in the menu bar, and reset data.
 
 ## Build setup
@@ -150,8 +148,8 @@ Prove the numbers before any design work, then build outward from the menu bar.
 
 ### Done when
 
-- [ ] App totals plus "Mac system" equal the interface total every minute
-- [ ] "Mac system" stays a small share in normal use (target under 10%; grow the name table if not)
+- [x] App totals plus separately labeled unknown amounts equal the interface total every minute
+- [ ] Unrecognized and unmatched activity stay below 10% in normal use, measured separately from recording gaps.
 - [ ] A 1 GB download shows as about 1 GB under the right app
 - [ ] Average CPU stays under 1% with the app closed, measured over an hour
 - [ ] Sleep, wake, reboot and network changes need no attention

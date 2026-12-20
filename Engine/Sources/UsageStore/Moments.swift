@@ -11,6 +11,8 @@ public struct Moment: Sendable, Hashable, Identifiable {
         case away
         /// Compared to usual: "About a normal Wednesday".
         case usual
+        case unusual
+        case gap
     }
 
     public let kind: Kind
@@ -18,6 +20,7 @@ public struct Moment: Sendable, Hashable, Identifiable {
     public let text: String
     /// The app the moment is about, if any (its icon leads the card).
     public let app: AppRecord?
+    public var hour: Date? = nil
 
     /// Stable per kind and day, so a dismissed card stays dismissed.
     public var id: String { "\(kind.rawValue)-\(Int(day.timeIntervalSince1970))" }
@@ -29,47 +32,108 @@ extension UsageDatabase {
     public func moments(for date: Date, now: Date = Date()) throws -> [Moment] {
         let day = day(containing: date)
         var moments: [Moment] = []
-        if let spike = try spikeMoment(day) { moments.append(spike) }
+        if let gap = try gapMoment(day) { moments.append(gap) }
+        else if let spike = try spikeMoment(day) { moments.append(spike) }
+        if let unusual = try unusualMoment(day, now: now) { moments.append(unusual) }
         if let away = try awayMoment(day) { moments.append(away) }
-        if let usual = try usualMoment(day, now: now) { moments.append(usual) }
+        if moments.count < 3, let usual = try usualMoment(day, now: now) { moments.append(usual) }
         return moments
     }
 
     static let spikeMinimum: UInt64 = 100_000_000
     static let awayMinimum: UInt64 = 25_000_000
 
+    func gapMoment(_ day: DateInterval) throws -> Moment? {
+        let gaps = try read { try Self.gaps($0, in: day) }
+        guard let gap = gaps.max(by: { $0.bytes.total < $1.bytes.total }),
+              gap.bytes.total >= Self.spikeMinimum else { return nil }
+        let time = Self.hourName(gap.observed, calendar: calendar)
+        return Moment(kind: .gap, day: day.start,
+                      text: "\(FriendlyBytes.format(gap.bytes.total)) logged after a gap · \(time)",
+                      app: nil, hour: calendar.dateInterval(of: .hour, for: gap.observed)?.start)
+    }
+
+    /// Compare a named app to its own prior week, requiring at least three
+    /// recorded days and both a twofold and a 100 MB increase.
+    func unusualMoment(_ day: DateInterval, now: Date) throws -> Moment? {
+        guard let first = calendar.date(byAdding: .day, value: -7, to: day.start) else { return nil }
+        let end = min(day.end, calendar.dateInterval(of: .hour, for: now)!.start)
+        guard end > day.start else { return nil }
+        let reference = DateInterval(start: first, end: end)
+        let rows = try read { db in
+            try Row.fetchAll(db, sql: """
+                SELECT u.hour, u.app_id, sum(u.bytes_down + u.bytes_up) AS bytes
+                FROM usage_hour u JOIN apps a ON a.id = u.app_id
+                WHERE u.hour >= ? AND u.hour < ? AND a.kind = 'app'
+                GROUP BY u.hour, u.app_id
+                """, arguments: Self.bounds(reference))
+        }
+        let stamps = try read { try Int64.fetchAll($0, sql: "SELECT DISTINCT hour FROM total_hour WHERE hour >= ? AND hour < ?", arguments: Self.bounds(reference)) }
+        let cutoff = end == day.end ? 24 : calendar.component(.hour, from: end)
+        var days = Set<Date>()
+        var included = Set<Int64>()
+        for stamp in stamps {
+            let date = Date(timeIntervalSince1970: Double(stamp))
+            if calendar.component(.hour, from: date) < cutoff {
+                included.insert(stamp)
+                if date < day.start { days.insert(calendar.startOfDay(for: date)) }
+            }
+        }
+        guard days.count >= 3 else { return nil }
+        var current: [Int64: UInt64] = [:], previous: [Int64: UInt64] = [:]
+        for row in rows {
+            let stamp: Int64 = row["hour"]
+            guard included.contains(stamp) else { continue }
+            let app: Int64 = row["app_id"], bytes: UInt64 = row["bytes"]
+            if Double(stamp) >= day.start.timeIntervalSince1970 { current[app, default: 0] += bytes }
+            else { previous[app, default: 0] += bytes }
+        }
+        var best: (id: Int64, extra: UInt64)?
+        for (id, amount) in current {
+            let average = (previous[id] ?? 0) / UInt64(days.count)
+            guard average > 0, amount >= average * 2, amount >= average + Self.spikeMinimum,
+                  amount - average > (best?.extra ?? 0) else { continue }
+            best = (id, amount - average)
+        }
+        guard let best, let record = try read({ try Row.fetchOne($0, sql: "SELECT * FROM apps WHERE id = ?", arguments: [best.id]).map(AppRecord.init(row:)) }) else { return nil }
+        return Moment(kind: .unusual, day: day.start,
+                      text: "\(record.identity.displayName) · \(FriendlyBytes.format(best.extra)) above its daily average",
+                      app: record)
+    }
+
     /// The busiest hour, when it clearly stands out from the rest of the day.
     func spikeMoment(_ day: DateInterval) throws -> Moment? {
-        let hours = try hours(in: day).filter { $0.total.total > 0 }
+        let gaps = try read { try Self.gaps($0, in: day) }
+        let interrupted = Set(gaps.map { calendar.dateInterval(of: .hour, for: $0.observed)!.start })
+        let hours = try hours(in: day).filter { $0.total.total > 0 && !interrupted.contains($0.hour) }
         guard let peak = hours.max(by: { $0.total.total < $1.total.total }), peak.total.total >= Self.spikeMinimum else { return nil }
         let others = hours.filter { $0.hour != peak.hour }.map(\.total.total).sorted()
         let typical = others.isEmpty ? 0 : others[others.count / 2]
         guard peak.total.total >= typical * 3 else { return nil }
-        let app = peak.topApp
-        let name = app?.identity.displayName ?? AppIdentity.macSystem.displayName
+        let top = peak.apps.first(where: { $0.app.identity.isIdentified })
+        let name: String
+        if let top, top.bytes.total > peak.total.total / 2 { name = top.app.identity.displayName }
+        else if let top { name = "\(top.app.identity.displayName) \(FriendlyBytes.format(top.bytes.total))" }
+        else { name = "Source unclear" }
         return Moment(kind: .spike, day: day.start,
                       text: "\(FriendlyBytes.format(peak.total.total)) · \(name) · \(Self.hourName(peak.hour, calendar: calendar))",
-                      app: app)
+                      app: top?.app, hour: peak.hour)
     }
 
     /// Bytes that moved during idle minutes, and the app behind most of them.
     func awayMoment(_ day: DateInterval) throws -> Moment? {
-        let (total, top) = try read { db -> (UInt64, AppRecord?) in
-            let total = try Int64.fetchOne(db, sql: """
-                SELECT coalesce(sum(idle_down + idle_up), 0) FROM total_hour WHERE hour >= ? AND hour < ?
-                """, arguments: Self.bounds(day)) ?? 0
-            let top = try Row.fetchOne(db, sql: """
-                SELECT apps.* FROM usage_hour u JOIN apps ON apps.id = u.app_id
-                WHERE u.hour >= ? AND u.hour < ?
-                GROUP BY u.app_id HAVING sum(u.idle_down + u.idle_up) > 0
-                ORDER BY sum(u.idle_down + u.idle_up) DESC LIMIT 1
-                """, arguments: Self.bounds(day)).map(AppRecord.init(row:))
-            return (UInt64(max(0, total)), top)
-        }
+        let group = try report(in: day).all
+        let total = group.total.idle.total
         guard total >= Self.awayMinimum else { return nil }
-        let because = top.map { ", mostly \($0.identity.displayName)" } ?? ""
+        let top = group.ranked(.background).first { $0.identity.isIdentified }
+        let record = try top.flatMap { try app(withKey: $0.id) }
+        let because = top.map {
+            $0.traffic.idle.total > total / 2
+                ? ", mostly \($0.identity.displayName)"
+                : " · \($0.identity.displayName) \(FriendlyBytes.format($0.traffic.idle.total))"
+        } ?? ""
         return Moment(kind: .away, day: day.start,
-                      text: "While you were away: \(FriendlyBytes.format(total))\(because)", app: top)
+                      text: "While you were away · \(FriendlyBytes.format(total))\(because)", app: record)
     }
 
     /// The day against the same weekday over the last four weeks (or, failing that, the last week).
@@ -84,6 +148,7 @@ extension UsageDatabase {
             try self.total(in: DateInterval(start: start, duration: min(cutoff, calendar.dateInterval(of: .day, for: start)!.duration))).total
         }
         let thisDay = try total(ofDayStarting: day.start)
+        guard thisDay > 0 else { return nil }
 
         let sameWeekday = try (1...4).compactMap { weeks -> UInt64? in
             let start = calendar.date(byAdding: .day, value: -7 * weeks, to: day.start)!

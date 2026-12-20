@@ -68,6 +68,24 @@ enum Schema {
                 );
                 """)
         }
+        migrator.registerMigration("v2-recording-gaps") { db in
+            // Only mark a discontinuity where consecutive stored observations prove
+            // one exists. Historical source or network amounts are never reassigned.
+            try db.execute(sql: """
+                CREATE TABLE recording_gap (
+                    observed REAL PRIMARY KEY, previous REAL NOT NULL,
+                    bytes_down INTEGER NOT NULL, bytes_up INTEGER NOT NULL,
+                    inferred INTEGER NOT NULL
+                ) WITHOUT ROWID;
+                INSERT INTO recording_gap
+                SELECT minute, previous, d, u, 1 FROM (
+                    SELECT minute, lag(minute) OVER (ORDER BY minute) AS previous,
+                           sum(bytes_down) AS d, sum(bytes_up) AS u FROM total_minute GROUP BY minute
+                ) WHERE minute - previous > 60;
+                UPDATE apps SET display_name = 'Source unclear', symbol_name = 'questionmark.circle' WHERE key = 'system.mac';
+                UPDATE apps SET display_name = 'Background transfers' WHERE key = 'system.background';
+                """)
+        }
         return migrator
     }()
 }

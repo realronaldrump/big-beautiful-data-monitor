@@ -9,8 +9,11 @@
 /* Begin PBXBuildFile section */
 		0E0EE6290602BF0EED2416F7 /* DayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1711DB75612B1D1C1434B71D /* DayView.swift */; };
 		2948C4950EBCC0EB3853790E /* PopoverController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 398AA44D8A45461658D0DE10 /* PopoverController.swift */; };
+		3BF7374D1AF7410364B8B579 /* Water.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A27175AB970DC144CA04E3E /* Water.swift */; };
+		3E7A5E372FC4D462C639258E /* HourInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EC4BC3EA8AB5CFC18AEB84B /* HourInspector.swift */; };
 		3F0C37D6AF9021EFC67F344B /* MonthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 829AC91F2B17A16B2F6CE055 /* MonthView.swift */; };
 		454BEC4341A48911771455CB /* AppVisuals.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABACFF71904BDFD4D993B7C9 /* AppVisuals.swift */; };
+		4F574556CF503E6EEDE88551 /* HistoryControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5741E49639B71EFFB3711E35 /* HistoryControls.swift */; };
 		53181A63104E4C3666941B1C /* StatusItemController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13D29B2B4D1A96712B47FD0C /* StatusItemController.swift */; };
 		5D71952FC98D2B215DE89B7F /* MonitorModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCC5D2C4CD64D32E28A4FBC8 /* MonitorModel.swift */; };
 		7413592A892012634545147E /* AppsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B5B8C4AEC081AEB342359ED /* AppsView.swift */; };
@@ -34,11 +37,14 @@
 		13D29B2B4D1A96712B47FD0C /* StatusItemController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusItemController.swift; sourceTree = "<group>"; };
 		1711DB75612B1D1C1434B71D /* DayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayView.swift; sourceTree = "<group>"; };
 		179538AC580F4E22566781DF /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		1EC4BC3EA8AB5CFC18AEB84B /* HourInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HourInspector.swift; sourceTree = "<group>"; };
 		230926C72DFF16ABD8B8441E /* ServiceManagement.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ServiceManagement.framework; path = System/Library/Frameworks/ServiceManagement.framework; sourceTree = SDKROOT; };
 		359E61E6EFBD4FCA42F5FA22 /* AppDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDetailView.swift; sourceTree = "<group>"; };
 		398AA44D8A45461658D0DE10 /* PopoverController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopoverController.swift; sourceTree = "<group>"; };
 		3B5B8C4AEC081AEB342359ED /* AppsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppsView.swift; sourceTree = "<group>"; };
+		4A27175AB970DC144CA04E3E /* Water.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Water.swift; sourceTree = "<group>"; };
 		54135490C7E7EBE935833E03 /* MainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainView.swift; sourceTree = "<group>"; };
+		5741E49639B71EFFB3711E35 /* HistoryControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryControls.swift; sourceTree = "<group>"; };
 		5A8D48A73ADA8B982FDB271F /* DataMonitor.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DataMonitor.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		79B22FA826A603E626EB9EE4 /* Engine */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Engine; path = ../Engine; sourceTree = SOURCE_ROOT; };
 		7A431318408E72EE76CE579A /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
@@ -152,11 +158,14 @@
 				D7B8CAA551711F91F0A38C41 /* Components.swift */,
 				F63A05B94D1B2787206B25CE /* DayRingView.swift */,
 				1711DB75612B1D1C1434B71D /* DayView.swift */,
+				5741E49639B71EFFB3711E35 /* HistoryControls.swift */,
+				1EC4BC3EA8AB5CFC18AEB84B /* HourInspector.swift */,
 				54135490C7E7EBE935833E03 /* MainView.swift */,
 				829AC91F2B17A16B2F6CE055 /* MonthView.swift */,
 				A218595366981F5821899F41 /* NowView.swift */,
 				C62EA42B955D41544EE0F54E /* PopoverView.swift */,
 				8CB5A2CC7E22EF88000D9D78 /* RibbonView.swift */,
+				4A27175AB970DC144CA04E3E /* Water.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -245,6 +254,8 @@
 				EAC03188FB3BF335A494AD77 /* Components.swift in Sources */,
 				87395F3C08D962EA297ABFA2 /* DayRingView.swift in Sources */,
 				0E0EE6290602BF0EED2416F7 /* DayView.swift in Sources */,
+				4F574556CF503E6EEDE88551 /* HistoryControls.swift in Sources */,
+				3E7A5E372FC4D462C639258E /* HourInspector.swift in Sources */,
 				A29510042268A81BAAC6EDEE /* MainView.swift in Sources */,
 				C9D01A46C9859BF88D22D57D /* MainWindowController.swift in Sources */,
 				5D71952FC98D2B215DE89B7F /* MonitorModel.swift in Sources */,
@@ -255,6 +266,7 @@
 				7830B12D6E8A69DBC68AAECB /* RibbonView.swift in Sources */,
 				53181A63104E4C3666941B1C /* StatusItemController.swift in Sources */,
 				9C026A6C4A85539DE2E4C074 /* Support.swift in Sources */,
+				3BF7374D1AF7410364B8B579 /* Water.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -100,6 +100,28 @@ public struct UsagePeriod: Hashable, Sendable {
         return (calendar.dateComponents([.day], from: first, to: last).day ?? 0) + 1
     }
 
+    /// Compare full past periods. For periods still in progress compare the
+    /// same number of local days and completed hours, capping shorter months.
+    public func comparison(calendar: Calendar, now: Date = Date()) -> (current: DateInterval, previous: DateInterval)? {
+        guard let prior = stepped(by: -1, calendar: calendar, now: now) else { return nil }
+        let shown = interval(calendar: calendar, now: now)
+        let earlier = prior.interval(calendar: calendar, now: now)
+        guard now < shown.end else { return (shown, earlier) }
+        guard let hour = calendar.dateInterval(of: .hour, for: now)?.start, hour > shown.start else { return nil }
+        let progress = calendar.dateComponents([.day, .hour], from: shown.start, to: hour)
+        guard let previousEnd = calendar.date(byAdding: progress, to: earlier.start) else { return nil }
+        let cutoff = min(previousEnd, earlier.end)
+        let currentEnd = previousEnd > earlier.end
+            ? min(hour, calendar.date(byAdding: .day, value: prior.intervalDayCount(calendar: calendar), to: shown.start) ?? hour)
+            : hour
+        return (DateInterval(start: shown.start, end: currentEnd), DateInterval(start: earlier.start, end: cutoff))
+    }
+
+    private func intervalDayCount(calendar: Calendar) -> Int {
+        let bounds = interval(calendar: calendar)
+        return calendar.dateComponents([.day], from: bounds.start, to: bounds.end).day ?? 0
+    }
+
     // MARK: - Words
 
     /// The header: "Today", "This week", "September 2026", "Oct 4 – 10", "All time".

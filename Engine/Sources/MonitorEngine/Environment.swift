@@ -4,7 +4,7 @@ import Network
 
 /// The kind of network the Mac is on, from `NWPathMonitor`. An iPhone hotspot shows up as an
 /// "expensive" path, whether it is joined over Wi-Fi or USB.
-public enum NetworkKind: String, Sendable, Codable, CaseIterable {
+public enum NetworkKind: String, Sendable, Codable, CaseIterable, Hashable {
     case wifi
     case wired
     case hotspot

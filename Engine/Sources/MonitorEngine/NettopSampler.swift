@@ -76,6 +76,7 @@ public final class NettopSampler: @unchecked Sendable {
             interval = seconds
             guard wantsRunning, case .running = status else { return }
             terminateChild()
+            setStatus(.stopped)
             launch()
         }
     }

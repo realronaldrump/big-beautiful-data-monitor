@@ -31,6 +31,14 @@ struct LiveApp: Identifiable, Equatable {
     var rate: Double { down + up }
 }
 
+struct DetailSelection: Identifiable {
+    let identity: AppIdentity
+    var period = UsagePeriod(kind: .day)
+    var scope = UsageScope.all
+    var hour: Date?
+    var id: String { identity.key }
+}
+
 /// Everything the menu bar, popover and window show. Lives on the main thread; the engine,
 /// recorder and database do their work on their own queues and are read once a second.
 @MainActor @Observable
@@ -40,10 +48,11 @@ final class MonitorModel {
     private(set) var today = ByteCounts.zero
     /// Today per app (stored minutes plus the minute in progress), by app key.
     private(set) var todayByApp: [String: ByteCounts] = [:]
-    /// Bytes not yet saved (the minute in progress); added to the current hour by the Day ring.
-    private(set) var unsaved = ByteCounts.zero
-    /// The same per app, by app key; added to the Apps overview while its period includes now.
-    private(set) var unsavedByApp: [String: ByteCounts] = [:]
+    private(set) var pending: [MinuteSummary] = []
+    private(set) var todayGroup = UsageGroup()
+    private(set) var storageWarning: String?
+    private(set) var readWarning: String?
+    var warning: String? { storageWarning ?? readWarning ?? (perAppAvailable ? nil : "App activity unavailable · Totals still count") }
     private(set) var ribbon: [RibbonPoint] = []
     private(set) var ribbonScale: Double = MonitorModel.ribbonFloor
     /// Apps moving data now, in a stable order (new arrivals join at the end).
@@ -60,7 +69,19 @@ final class MonitorModel {
 
     var mainTab: MainTab = .now
     var shownDay = Date()
-    var detailApp: AppIdentity?
+    var detail: DetailSelection?
+    var overviewScope = UsageScope.all
+
+    func showDetails(_ identity: AppIdentity, period: UsagePeriod = UsagePeriod(kind: .day),
+                     scope: UsageScope = .all, hour: Date? = nil) {
+        if identity.key == Self.allApps.key {
+            mainTab = .apps
+            overviewPeriod = period
+            overviewScope = scope
+        } else {
+            detail = DetailSelection(identity: identity, period: period, scope: scope, hour: hour)
+        }
+    }
     /// The Apps overview's period. Its kind (and a custom range) is remembered between launches;
     /// a day, week, month or year always reopens on the current one.
     var overviewPeriod = MonitorModel.savedOverviewPeriod() {
@@ -92,16 +113,16 @@ final class MonitorModel {
     // MARK: Plumbing
 
     let recorder: UsageRecorder
-    let database: UsageDatabase?
     let visuals = AppVisuals()
     var onMenuBarChange: (() -> Void)?
 
     static let allApps = AppIdentity(key: "system.all", displayName: "All apps", kind: .system, symbolName: "square.grid.2x2")
     static let ribbonFloor: Double = 60_000
 
-    private var storedToday = ByteCounts.zero
-    private var storedTodayByApp: [String: ByteCounts] = [:]
-    private var storedDay: DateInterval?
+    private var storedToday: UsageReport?
+    private var loadedVersion = -1
+    private var refreshing = false
+    private var retryReadAt = Date.distantPast
     private var timer: Timer?
     private var slowDownItem: DispatchWorkItem?
 
@@ -111,6 +132,7 @@ final class MonitorModel {
         // Development builds can point at a scratch database: -databasePath /path/to/Usage.sqlite
         if let path = UserDefaults.standard.string(forKey: "databasePath") { url = URL(filePath: path) }
         #endif
+        let database: UsageDatabase?
         do {
             database = try UsageDatabase(url: url)
         } catch {
@@ -118,16 +140,20 @@ final class MonitorModel {
             Log.storage.error("Could not open the database at \(url.path, privacy: .public): \(String(describing: error), privacy: .public)")
             database = nil
         }
-        recorder = UsageRecorder(engine: UsageEngine(perAppInterval: 10), database: database)
+        recorder = UsageRecorder(engine: UsageEngine(perAppInterval: 10), database: database, retryURL: url)
         showSpeedInMenuBar = UserDefaults.standard.bool(forKey: "showSpeedInMenuBar")
         opensAtLogin = LoginItem.isEnabled
 
         recorder.onSaved = { [weak self] _ in
-            Task { @MainActor in self?.minutesSaved() }
+            Task { @MainActor in self?.tick() }
         }
         recorder.engine.onPerAppStatus = { [weak self] status in
             let available: Bool
-            if case .unsupportedFormat = status { available = false } else { available = true }
+            switch status {
+            case .unsupportedFormat, .restarting: available = false
+            case .running: available = true
+            case .stopped: return
+            }
             Task { @MainActor in
                 guard let self, self.perAppAvailable != available else { return }
                 self.perAppAvailable = available
@@ -135,18 +161,27 @@ final class MonitorModel {
             }
         }
         #if DEBUG
-        recorder.engine.resolver.logUnknown = { name in Log.engine.debug("Unknown process counted as Mac system: \(name, privacy: .public)") }
+        recorder.engine.resolver.logUnknown = { name in Log.engine.debug("Unrecognized app: \(name, privacy: .public)") }
         #endif
-        recorder.onError = { error in Log.storage.error("Storage error: \(String(describing: error), privacy: .public)") }
+        recorder.onError = { [weak self] error in
+            Log.storage.error("Storage error: \(String(describing: error), privacy: .private)")
+            Task { @MainActor in
+                self?.storageWarning = "History needs attention · Retrying automatically"
+                self?.onMenuBarChange?()
+            }
+        }
+        recorder.onRecovered = { [weak self] in
+            Task { @MainActor in self?.storageWarning = nil; self?.tick() }
+        }
     }
 
     func start() {
-        if let records = try? database?.allApps() {
+        if let records = try? recorder.database?.allApps() {
             visuals.preload(records)
             for record in records { identities[record.identity.key] = record.identity }
         }
-        reloadStored()
         recorder.start()
+        tick()
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -169,30 +204,72 @@ final class MonitorModel {
 
     func wake() {
         recorder.start()
-        reloadStored()
+        menuLevel = 0
+        liveApps = []
+        ribbonScale = Self.ribbonFloor
+        tick()
     }
 
     func resetData() {
-        try? database?.reset()
-        storedToday = .zero
-        storedTodayByApp = [:]
+        do {
+            try recorder.reset()
+        } catch {
+            storageWarning = "Couldn’t reset history · Please try again"
+            onMenuBarChange?()
+            return
+        }
+        storageWarning = nil
+        readWarning = nil
+        storedToday = nil
+        todayGroup = UsageGroup()
+        pending = []
+        today = .zero
+        todayByApp = [:]
+        identities = [:]
+        liveApps = []
+        ribbon = []
+        menuLevel = 0
+        currentRate = 0
+        ribbonScale = Self.ribbonFloor
+        detail = nil
+        shownDay = Date()
+        overviewPeriod = UsagePeriod(kind: .day)
+        overviewScope = .all
+        UserDefaults.standard.removeObject(forKey: "dismissedMoments")
+        loadedVersion = -1
         dataVersion += 1
-        reloadStored()
+        retryReadAt = .distantPast
+        tick()
     }
 
     func identity(forKey key: String) -> AppIdentity? {
-        identities[key]
+        key == Self.allApps.key ? Self.allApps : identities[key]
     }
 
-    /// The app behind most of today's data.
-    var topAppToday: AppIdentity? {
-        todayByApp.max { $0.value.total < $1.value.total }.flatMap { identities[$0.key] }
+    func showToday() {
+        shownDay = Date()
+        mainTab = .day
     }
 
-    /// Runs a database query off the main thread.
     func query<T: Sendable>(_ body: @escaping @Sendable (UsageDatabase) throws -> T) async -> T? {
-        guard let database else { return nil }
-        return await Task.detached(priority: .userInitiated) { try? body(database) }.value
+        let recorder = self.recorder
+        do {
+            let (version, value) = try await Task.detached(priority: .userInitiated) {
+                try recorder.read(body)
+            }.value
+            guard !Task.isCancelled, version == loadedVersion else { return nil }
+            return value
+        } catch {
+            if !Task.isCancelled { reportReadFailure(error) }
+            return nil
+        }
+    }
+
+    private func reportReadFailure(_ error: Error) {
+        Log.storage.error("Could not read history: \(String(describing: error), privacy: .private)")
+        readWarning = "History temporarily unavailable · Retrying"
+        retryReadAt = Date().addingTimeInterval(15)
+        onMenuBarChange?()
     }
 
     // MARK: - Every second
@@ -207,21 +284,18 @@ final class MonitorModel {
         menuLevel += (Self.level(forRate: currentRate) - menuLevel) * 0.45
         onMenuBarChange?()
 
-        if storedDay?.contains(now) != true { reloadStored() }
-        let pending = recorder.unsaved
-        unsaved = pending.total
-        today = storedToday + pending.total
-
-        guard isAnythingVisible else { return }
-        for (app, _) in pending.apps where identities[app.key] == nil { identities[app.key] = app }
-        var byApp = storedTodayByApp
-        var unsavedByApp: [String: ByteCounts] = [:]
-        for (app, bytes) in pending.apps {
-            byApp[app.key, default: .zero] += bytes
-            unsavedByApp[app.key, default: .zero] += bytes
+        let day = Calendar.current.dateInterval(of: .day, for: now)!
+        let snapshot = recorder.snapshot
+        if storedToday?.interval != day || snapshot.version != loadedVersion || readWarning != nil {
+            if !refreshing && now >= retryReadAt { reloadStored(day) }
         }
-        todayByApp = byApp
-        self.unsavedByApp = unsavedByApp
+        if snapshot.version == loadedVersion && storedToday?.interval == day {
+            updateTotals(snapshot)
+        } else if recorder.database == nil {
+            storedToday = UsageReport(day)
+            updateTotals(snapshot)
+        }
+        guard isAnythingVisible else { return }
         updateRibbon(live, now: now)
         updateLiveApps(live, now: now)
     }
@@ -262,9 +336,12 @@ final class MonitorModel {
                                                     up: Double(total.up) / window, lastActive: now)]
             return
         }
-        let recent = Dictionary(live.apps(over: window, now: now).map { ($0.app.key, $0) }, uniquingKeysWith: { a, _ in a })
+        // A bundle update can briefly leave two paths for the same key in the buffer.
+        // Coalesce before drawing so each bubble has a unique, stable identity.
+        let recent = Dictionary(live.apps(over: window, now: now).map { ($0.app.key, $0) },
+                                uniquingKeysWith: { a, b in (app: a.app, bytes: a.bytes + b.bytes) })
         var updated: [LiveApp] = []
-        for var app in liveApps {
+        for var app in liveApps where app.id != Self.allApps.key {
             let bytes = recent[app.id]?.bytes ?? .zero
             app.down = Double(bytes.down) / window
             app.up = Double(bytes.up) / window
@@ -273,7 +350,7 @@ final class MonitorModel {
             if now.timeIntervalSince(app.lastActive) < 8 { updated.append(app) }
         }
         let present = Set(updated.map(\.id))
-        for entry in live.apps(over: window, now: now) where entry.bytes.total >= 2_000 && !present.contains(entry.app.key) {
+        for entry in recent.values.sorted(by: { $0.bytes.total > $1.bytes.total }) where entry.bytes.total >= 2_000 && !present.contains(entry.app.key) {
             updated.append(LiveApp(identity: entry.app, down: Double(entry.bytes.down) / window,
                                    up: Double(entry.bytes.up) / window, lastActive: now))
         }
@@ -282,24 +359,41 @@ final class MonitorModel {
 
     // MARK: - Stored totals
 
-    private func minutesSaved() {
-        reloadStored()
-        dataVersion += 1
+    private func updateTotals(_ snapshot: RecordingSnapshot) {
+        pending = snapshot.pending
+        todayGroup = storedToday?.adding(pending).all ?? UsageGroup()
+        today = todayGroup.total.bytes
+        if isAnythingVisible {
+            todayByApp = todayGroup.sources.mapValues(\.traffic.bytes)
+            for row in todayGroup.sources.values where identities[row.id] == nil { identities[row.id] = row.identity }
+        }
     }
 
-    private func reloadStored() {
-        guard let database else { return }
-        let day = database.day(containing: Date())
-        storedDay = day
-        storedToday = (try? database.total(in: day)) ?? .zero
-        var byApp: [String: ByteCounts] = [:]
-        for usage in (try? database.apps(in: day)) ?? [] {
-            byApp[usage.app.identity.key] = usage.bytes
-            identities[usage.app.identity.key] = usage.app.identity
-            visuals.cacheColor(usage.app)
+    private func reloadStored(_ day: DateInterval) {
+        refreshing = true
+        let recorder = self.recorder
+        Task {
+            defer { refreshing = false }
+            do {
+                let (version, report) = try await Task.detached(priority: .utility) {
+                    try recorder.read { try $0.report(in: day) }
+                }.value
+                let snapshot = recorder.snapshot
+                guard version == snapshot.version, day == Calendar.current.dateInterval(of: .day, for: Date()) else { return }
+                if let old = storedToday?.interval, old.start != day.start {
+                    if old.start <= shownDay && shownDay < old.end { shownDay = day.start }
+                    if ![UsagePeriod.Kind.custom, .allTime].contains(overviewPeriod.kind),
+                       old.start <= overviewPeriod.anchor && overviewPeriod.anchor < old.end {
+                        overviewPeriod = UsagePeriod(kind: overviewPeriod.kind)
+                    }
+                }
+                storedToday = report
+                loadedVersion = version
+                updateTotals(snapshot)
+                readWarning = nil
+                dataVersion += 1
+            } catch { reportReadFailure(error) }
         }
-        storedTodayByApp = byApp
-        today = storedToday + recorder.unsaved.total
     }
 
     // MARK: - Overview period

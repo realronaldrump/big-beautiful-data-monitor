@@ -43,6 +43,9 @@ public final class ProcessResolver: @unchecked Sendable {
     /// (a download tool's final bytes are often reported a moment after it quits).
     private var recent: [pid_t: (nettopName: String, resolution: Resolution)] = [:]
     private var bundleIDLookups: [String: AppIdentity?] = [:]
+    // Short-lived helpers can exit between two samples. Reuse a previously verified
+    // app only for an unambiguous, app-specific name, never for a generic command.
+    private var knownHelpers: [String: Set<AppIdentity>] = [:]
     private var relayBundles: [String: Bool] = [:]
 
     /// Called once per unknown process in debug builds, so the name table can grow.
@@ -65,10 +68,14 @@ public final class ProcessResolver: @unchecked Sendable {
             if let last = lock.withLock({ recent[pid] }), last.nettopName == nettopName {
                 return last.resolution
             }
+            if let matches = lock.withLock({ knownHelpers[nettopName] }),
+               matches.count == 1, let app = matches.first {
+                return Resolution(identity: app, method: .enclosingBundle, executableName: nettopName)
+            }
             if let named = FriendlyNames.lookup(truncated: nettopName) {
                 return Resolution(identity: named, method: .nameTable, executableName: nettopName)
             }
-            return Resolution(identity: .macSystem, method: .unknown, executableName: nettopName)
+            return Resolution(identity: .unresolved, method: .unknown, executableName: nettopName)
         }
         let key = CacheKey(pid: pid, startSeconds: info.startSeconds, startMicros: info.startMicros)
         if let cached = lock.withLock({ cache[key] }) {
@@ -84,16 +91,31 @@ public final class ProcessResolver: @unchecked Sendable {
         // Drop entries for processes that are gone so the cache stays small.
         if cache.count > 2_000 { cache = cache.filter { Self.processInfo($0.key.pid) != nil } }
         if recent.count > 2_000 { recent = recent.filter { Self.processInfo($0.key) != nil } }
+        if !resolution.isRelay, resolution.identity.kind == .app,
+           Self.isSpecificHelper(nettopName, for: resolution.identity.displayName) {
+            knownHelpers[nettopName, default: []].insert(resolution.identity)
+        }
         cache[key] = resolution
         recent[pid] = (nettopName, resolution)
         lock.unlock()
         return resolution
     }
 
+    static func isSpecificHelper(_ name: String, for displayName: String) -> Bool {
+        let prefix = displayName + " Helper"
+        return name.count >= 6 && (name == displayName || name == String(prefix.prefix(15)) || name.hasPrefix(prefix + " "))
+    }
+
     private func resolveUncached(pid: pid_t, info: KernelProcessInfo, nettopName: String) -> Resolution {
         let path = Self.executablePath(pid)
         let executable = path.map { ($0 as NSString).lastPathComponent } ?? (info.name.isEmpty ? nettopName : info.name)
 
+        // An app launched from another app owns its own network traffic. Keep
+        // shared framework helpers eligible for the responsible-app lookup.
+        if let path, path.contains(".app/Contents/MacOS/"), let owner = appIdentity(containing: path),
+           Self.isSpecificHelper(nettopName, for: owner.displayName) {
+            return Resolution(identity: owner, method: .enclosingBundle, executableName: executable)
+        }
         // 1. Responsible app.
         if let responsibleFor = Self.responsibleFor {
             let responsible = responsibleFor(pid)
@@ -122,7 +144,7 @@ public final class ProcessResolver: @unchecked Sendable {
         if let named = FriendlyNames.lookup(executable) ?? FriendlyNames.lookup(truncated: nettopName) {
             return Resolution(identity: named, method: .nameTable, executableName: executable)
         }
-        return Resolution(identity: .macSystem, method: .unknown, executableName: executable)
+        return Resolution(identity: .unresolved, method: .unknown, executableName: executable)
     }
 
     // MARK: - Bundles

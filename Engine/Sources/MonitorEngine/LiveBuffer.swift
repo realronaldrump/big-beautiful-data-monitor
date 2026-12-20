@@ -18,6 +18,11 @@ public struct LiveBuffer: Sendable {
     public init() {}
 
     public mutating func append(_ tick: UsageTick) {
+        if tick.gapStart != nil {
+            // An interval without readings has no instantaneous rate.
+            self = LiveBuffer()
+            return
+        }
         samples.append(LiveSample(time: tick.time, total: tick.total, apps: tick.apps))
         // Drop expired samples in batches rather than shifting the array every second.
         let cutoff = tick.time.addingTimeInterval(-Self.duration)

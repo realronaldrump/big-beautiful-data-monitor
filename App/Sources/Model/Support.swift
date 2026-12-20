@@ -27,33 +27,6 @@ enum LoginItem {
     }
 }
 
-/// Relatable equivalents, shown on hover.
-enum Equivalent {
-    /// Netflix's published estimate for HD video: up to 3 GB an hour
-    /// (help.netflix.com/en/node/87, checked October 2026).
-    static let hdVideoBytesPerHour = 3e9
-
-    static func hdVideo(_ bytes: UInt64) -> String {
-        let minutes = Double(bytes) / hdVideoBytesPerHour * 60
-        switch minutes {
-        case ..<1:
-            return "less than a minute of HD video"
-        case ..<1.5:
-            return "about a minute of HD video"
-        case ..<10:
-            return "about \(Int(minutes.rounded())) minutes of HD video"
-        case ..<55:
-            return "about \(Int((minutes / 5).rounded()) * 5) minutes of HD video"
-        case ..<75:
-            return "about an hour of HD video"
-        default:
-            let hours = (minutes / 30).rounded() / 2
-            let text = hours == hours.rounded() ? "\(Int(hours))" : String(format: "%.1f", hours)
-            return "about \(text) hours of HD video"
-        }
-    }
-}
-
 extension Date {
     /// "2 PM", "midnight", "noon": plain words for an hour.
     var hourName: String {

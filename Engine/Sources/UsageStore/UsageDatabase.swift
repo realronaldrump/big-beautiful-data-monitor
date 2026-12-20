@@ -18,6 +18,8 @@ public final class UsageDatabase: @unchecked Sendable {
     private var writer: any DatabaseWriter
     private var appIDs: [String: Int64] = [:]
     private var lastMaintenance: Date?
+    private let now: @Sendable () -> Date
+    private let mutation = NSRecursiveLock()
 
     public static var defaultURL: URL {
         URL.applicationSupportDirectory
@@ -28,6 +30,7 @@ public final class UsageDatabase: @unchecked Sendable {
     /// Opens (or creates) the database at `url`. A corrupt file is moved aside, never deleted.
     public init(url: URL = UsageDatabase.defaultURL, calendar: Calendar = .autoupdatingCurrent) throws {
         self.url = url
+        now = { Date() }
         self.calendar = calendar
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         do {
@@ -40,7 +43,8 @@ public final class UsageDatabase: @unchecked Sendable {
 
     /// An in-memory database, for tests and experiments. (No default calendar on purpose: a bare
     /// `UsageDatabase()` must always mean the file on disk, never this.)
-    public init(inMemoryWith calendar: Calendar) throws {
+    public init(inMemoryWith calendar: Calendar, now: @escaping @Sendable () -> Date = { Date() }) throws {
+        self.now = now
         url = nil
         self.calendar = calendar
         let queue = try DatabaseQueue()
@@ -108,14 +112,32 @@ public final class UsageDatabase: @unchecked Sendable {
     /// Saves reconciled minutes in one transaction, adding to any rows already there
     /// (a minute flushed at sleep can receive more bytes after wake).
     public func save(_ minutes: [MinuteSummary]) throws {
+        try commit(minutes)
+        try upkeep()
+    }
+
+    // The recorder retries only transaction failures. A failed icon refresh or
+    // retention pass must never replay an already committed minute.
+    func commit(_ minutes: [MinuteSummary], recoveryID: Int64? = nil) throws {
         guard !minutes.isEmpty else { return }
+        mutation.lock()
+        defer { mutation.unlock() }
         try withRecovery { writer in
             try writer.write { db in
+                if let recoveryID {
+                    if try Int64.fetchOne(db, sql: "SELECT value FROM meta WHERE key = 'replayed'") == recoveryID { return }
+                    try db.execute(sql: "INSERT OR REPLACE INTO meta VALUES ('replayed', ?)", arguments: [recoveryID])
+                }
                 for summary in minutes { try insert(summary, db) }
             }
         }
+    }
+
+    func upkeep() throws {
+        mutation.lock()
+        defer { mutation.unlock() }
         try fillMissingIconColors()
-        try maintainIfDue(now: Date())
+        try maintainIfDue(now: now())
     }
 
     private func insert(_ summary: MinuteSummary, _ db: Database) throws {
@@ -123,6 +145,12 @@ public final class UsageDatabase: @unchecked Sendable {
         let hour = Int64(calendar.dateInterval(of: .hour, for: summary.minute)!.start.timeIntervalSince1970)
         let network = summary.network.storageCode
         let idle = summary.idle
+        if let gap = summary.gap {
+            try db.execute(sql: """
+                INSERT INTO recording_gap VALUES (?, ?, ?, ?, ?)
+                """, arguments: [gap.observed.timeIntervalSince1970, gap.previous.timeIntervalSince1970,
+                                  Int64(gap.bytes.down), Int64(gap.bytes.up), gap.inferred])
+        }
 
         try db.execute(sql: """
             INSERT INTO total_minute (minute, network, bytes_down, bytes_up, idle) VALUES (?, ?, ?, ?, ?)
@@ -233,13 +261,16 @@ public final class UsageDatabase: @unchecked Sendable {
 
     /// The "Reset data" setting: removes everything and starts empty.
     public func reset() throws {
+        mutation.lock()
+        defer { mutation.unlock() }
         try withRecovery { writer in
             try writer.write { db in
-                for table in ["usage_minute", "total_minute", "usage_hour", "total_hour", "apps", "meta"] {
+                for table in ["usage_minute", "total_minute", "usage_hour", "total_hour", "recording_gap", "apps", "meta"] {
                     try db.execute(sql: "DELETE FROM \(table)")
                 }
             }
-            try writer.vacuum()
+            // A failed space reclamation cannot undo the committed reset.
+            try? writer.vacuum()
         }
         lock.withLock { appIDs = [:] }
         lastMaintenance = nil

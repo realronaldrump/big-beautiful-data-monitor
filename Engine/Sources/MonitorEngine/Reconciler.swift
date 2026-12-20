@@ -12,7 +12,7 @@ import Foundation
 ///   acknowledgements sent back;
 /// - relays (proxies and VPN tunnels, which resend other apps' traffic) then get whatever is
 ///   still unexplained, up to the bytes they moved, so relayed traffic is not counted twice;
-/// - whatever is still unexplained is "Mac system".
+/// - the remaining difference is reported separately as unmatched traffic.
 public enum Reconciler {
     /// Average bytes of link, IP and TCP/UDP headers per packet. IPv4 TCP with timestamps is
     /// 66 bytes and IPv6 TCP 86; checked against real downloads on this Mac.

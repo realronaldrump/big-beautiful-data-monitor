@@ -45,7 +45,8 @@ final class StatusItemController: NSObject {
         // from nudging the wave (and waking the menu bar) every second.
         let raw = model.menuLevel * Double(MenuBarWave.steps)
         let step = abs(raw - Double(shownStep)) >= 0.75 ? Int(raw.rounded()) : shownStep
-        let attention = !model.perAppAvailable
+        let attention = model.warning != nil
+        if attention != shownAttention { button.toolTip = model.warning }
         if step != shownStep || attention != shownAttention {
             button.image = MenuBarWave.image(level: Double(step) / Double(MenuBarWave.steps), attention: attention)
             shownStep = step

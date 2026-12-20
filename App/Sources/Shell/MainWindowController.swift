@@ -40,7 +40,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         model.isWindowVisible = false
-        model.detailApp = nil
+        model.detail = nil
         window?.contentViewController = nil
         window = nil
     }

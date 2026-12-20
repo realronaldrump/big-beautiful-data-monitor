@@ -50,7 +50,7 @@ final class PopoverController: NSObject, NSWindowDelegate {
                                   openWindow: { [weak self] in self?.close(); self?.openWindow() },
                                   openApp: { [weak self] app in
                                       self?.close()
-                                      self?.model.detailApp = app
+                                      self?.model.showDetails(app)
                                       self?.openWindow()
                                   },
                                   dismiss: { [weak self] in self?.close() })

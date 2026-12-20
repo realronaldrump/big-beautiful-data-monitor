@@ -28,7 +28,22 @@ public struct AppIdentity: Sendable, Hashable, Codable {
     }
 
     public static let macSystem = AppIdentity(
-        key: "system.mac", displayName: "Mac system", kind: .system, symbolName: "desktopcomputer")
+        key: "system.mac", displayName: "Source unclear", kind: .system, symbolName: "questionmark.circle")
+    public static let unresolved = system("unknown-process", "Unrecognized apps", symbol: "app.dashed")
+    public static let unmatched = system("unmatched", "Unmatched traffic", symbol: "questionmark.circle")
+    public static let gap = system("gap", "During a recording gap", symbol: "clock.arrow.circlepath")
+
+    public var explanation: String? {
+        switch key {
+        case Self.macSystem.key: "Older records combined unidentified apps and other unmatched traffic."
+        case Self.unresolved.key: "The Mac reported activity from a process whose app could not be identified."
+        case Self.unmatched.key: "The network counters recorded more data than could be matched to apps."
+        case Self.gap.key: "The Mac recorded a change between readings. The exact timing, network and apps are unknown."
+        default: nil
+        }
+    }
+
+    public var isIdentified: Bool { explanation == nil && key != "system.all" }
 
     static func system(_ slug: String, _ name: String, symbol: String) -> AppIdentity {
         AppIdentity(key: "system.\(slug)", displayName: name, kind: .system, symbolName: symbol)
@@ -52,7 +67,7 @@ enum FriendlyNames {
     static let airplay = AppIdentity.system("airplay", "AirPlay", symbol: "airplayvideo")
 
     static let table: [String: AppIdentity] = [
-        "nsurlsessiond": .system("background", "Background downloads", symbol: "arrow.down.circle"),
+        "nsurlsessiond": .system("background", "Background transfers", symbol: "arrow.down.circle"),
         "cloudd": iCloud,
         "bird": iCloud,
         "fileproviderd": iCloud,
@@ -118,6 +133,26 @@ enum FriendlyNames {
         "assistantd": .system("suggestions", "Siri and Spotlight", symbol: "magnifyingglass"),
         "locationd": .system("location", "Location services", symbol: "location"),
         "geod": .system("maps", "Maps", symbol: "map"),
+        "backupd-helper": .system("timemachine", "Time Machine", symbol: "clock.arrow.circlepath"),
+        "nsurlsessiondPrivileged": .system("background", "Background transfers", symbol: "arrow.down.circle"),
+        "com.apple.WebKit.Networking": .system("webkit", "Web content", symbol: "globe"),
+        "iCloudDrive": iCloud,
+        "CloudDocsDaemon": iCloud,
+        "photoanalysisd-service": photos,
+        "appstorecomponentsd": .system("appstore", "App Store", symbol: "bag"),
+        "softwareupdate_download_service": updates,
+        "mobileassetdhelper": updates,
+        "assetsd": photos,
+        "homed": .system("home", "Home", symbol: "house"),
+        "AirPlayXPCHelperService": airplay,
+        "ScreenSharingAgent": .system("screensharing", "Screen Sharing", symbol: "rectangle.on.rectangle"),
+        "screensharingd": .system("screensharing", "Screen Sharing", symbol: "rectangle.on.rectangle"),
+        "smbd": .system("filesharing", "File sharing", symbol: "folder"),
+        "com.apple.Safari.SafeBrowsing.Service": security,
+        "securityd": security,
+        "symptomsd-diag": housekeeping,
+        "dataaccessd": .system("accounts", "Internet accounts", symbol: "at"),
+        "AirDrop": nearby,
         "backupd": .system("timemachine", "Time Machine", symbol: "clock.arrow.circlepath"),
     ]
 
@@ -129,6 +164,7 @@ enum FriendlyNames {
     static func lookup(truncated name: String) -> AppIdentity? {
         if let exact = table[name] { return exact }
         guard name.count >= 15 else { return nil }
-        return table.first { $0.key.hasPrefix(name) }?.value
+        let matches = Set(table.compactMap { $0.key.hasPrefix(name) ? $0.value : nil })
+        return matches.count == 1 ? matches.first : nil
     }
 }

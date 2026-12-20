@@ -16,6 +16,8 @@ public struct UsageTick: Sendable {
     public let appSpan: DateInterval?
     public let network: NetworkKind
     public let secondsSinceInput: TimeInterval
+    /// Non-nil for a counter delta across sleep or suspended sampling.
+    public var gapStart: Date? = nil
 }
 
 /// Ties the sources together and emits a `UsageTick` every second on its own queue:
@@ -38,6 +40,8 @@ public final class UsageEngine: @unchecked Sendable {
     private var pendingRelays: [AppIdentity: ByteCounts] = [:]
     private var pendingSpan: DateInterval?
     private var lastSampleTime: Date?
+    private var lastReading: Date?
+    private var sampleBaseline: Date?
 
     public init(perAppInterval: Int = 1, resolver: ProcessResolver = ProcessResolver()) {
         self.resolver = resolver
@@ -46,6 +50,7 @@ public final class UsageEngine: @unchecked Sendable {
         sampler.onStatus = { [weak self] status in
             guard let self else { return }
             if status != .running { lastSampleTime = nil }
+            else { sampleBaseline = Date() }
             onPerAppStatus?(status)
         }
     }
@@ -53,8 +58,14 @@ public final class UsageEngine: @unchecked Sendable {
     public func start() {
         queue.async { [self] in
             guard timer == nil else { return }
-            // The meter keeps its last reading across stop and start, so bytes that moved while
-            // asleep (Power Nap, iCloud) are counted in the first second after waking.
+            // Take a separate reading before per-app sampling resumes. Counter changes
+            // across this interval are never a live speed or assigned to the new network.
+            if lastReading != nil {
+                tick(resuming: true)
+            } else {
+                _ = meter.sample()
+                lastReading = Date()
+            }
             let timer = DispatchSource.makeTimerSource(queue: queue)
             // Generous leeway lets macOS batch this wakeup with others.
             timer.schedule(deadline: .now() + 1, repeating: 1, leeway: .milliseconds(250))
@@ -69,12 +80,22 @@ public final class UsageEngine: @unchecked Sendable {
     public func stop() {
         sampler.stop()
         queue.sync { [self] in
+            if timer != nil { tick() }
             timer?.cancel()
             timer = nil
             lastSampleTime = nil
             pendingApps = [:]
             pendingRelays = [:]
             pendingSpan = nil
+        }
+    }
+
+    /// Only when deliberately erasing history. Normal sleep retains the meter.
+    public func resetBaseline() {
+        queue.sync {
+            meter = InterfaceMeter()
+            lastReading = nil
+            idle = IdleClock.Cached()
         }
     }
 
@@ -85,7 +106,7 @@ public final class UsageEngine: @unchecked Sendable {
 
     private func receive(_ sample: NettopSample, at time: Date) {
         // The first delta after a (re)start covers roughly one interval.
-        let start = lastSampleTime ?? time.addingTimeInterval(-Double(sampler.interval))
+        let start = max(lastSampleTime ?? sampleBaseline ?? time, time.addingTimeInterval(-Double(sampler.interval * 2)))
         lastSampleTime = time
         var resolved: [(row: NettopRow, resolution: ProcessResolver.Resolution)] = []
         for row in sample.rows where !row.bytes.isZero {
@@ -102,17 +123,31 @@ public final class UsageEngine: @unchecked Sendable {
         onResolvedRows?(resolved)
     }
 
-    private func tick() {
+    static func gapStart(previous: Date?, now: Date, resuming: Bool) -> Date? {
+        guard let previous, now > previous, resuming || now.timeIntervalSince(previous) > 5 else { return nil }
+        return previous
+    }
+
+    private func tick(resuming: Bool = false) {
         let delta = meter.sample()
+        let now = Date()
+        let gap = Self.gapStart(previous: lastReading, now: now, resuming: resuming)
+        lastReading = now
+        if gap != nil {
+            lastSampleTime = nil
+            sampleBaseline = now
+            idle = IdleClock.Cached()
+        }
         let tick = UsageTick(
-            time: Date(),
+            time: now,
             total: delta.bytes,
             packets: delta.packets,
-            apps: pendingApps,
-            relays: pendingRelays,
-            appSpan: pendingSpan,
-            network: network.current,
-            secondsSinceInput: idle.secondsSinceInput()
+            apps: gap == nil ? pendingApps : [:],
+            relays: gap == nil ? pendingRelays : [:],
+            appSpan: gap == nil ? pendingSpan : nil,
+            network: gap == nil ? network.current : .other,
+            secondsSinceInput: idle.secondsSinceInput(),
+            gapStart: gap
         )
         pendingApps = [:]
         pendingRelays = [:]

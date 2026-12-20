@@ -99,7 +99,7 @@ func runLive() {
     source.resume()
     signalSource = source
     #if DEBUG
-    engine.resolver.logUnknown = { name in FileHandle.standardError.write(Data("unknown process → Mac system: \(name)\n".utf8)) }
+    engine.resolver.logUnknown = { name in FileHandle.standardError.write(Data("unrecognized process: \(name)\n".utf8)) }
     #endif
     engine.onPerAppStatus = { status in state.status = status }
     engine.onResolvedRows = { rows in
@@ -178,14 +178,14 @@ func render(_ state: LiveState) {
     }
     let gap = ByteCounts(down: state.total.down > appSum.down ? state.total.down - appSum.down : 0,
                          up: state.total.up > appSum.up ? state.total.up - appSum.up : 0)
-    lines.append(pad("· unexplained (Mac system)", 28) + pad("", 24) + pad(both(gap), 24))
+    lines.append(pad("· raw difference", 28) + pad("", 24) + pad(both(gap), 24))
     lines.append("")
     let explained = state.total.total > 0 ? min(100, Double(appSum.total) / Double(state.total.total) * 100) : 0
     lines.append(String(format: "Apps explain %.1f%% of the true total so far (raw, before reconciling).", explained))
     if let minute = state.minutes.last {
         let sum = minute.apps.values.reduce(ByteCounts.zero, +)
         let matches = sum == minute.total ? "adds up exactly" : "MISMATCH"
-        lines.append("Last closed minute \(clock.string(from: minute.minute).prefix(5)): total \(both(minute.total)) · apps + Mac system \(both(sum)) · \(matches)")
+        lines.append("Last closed minute \(clock.string(from: minute.minute).prefix(5)): total \(both(minute.total)) · all sources \(both(sum)) · \(matches)")
     }
     print("\u{1B}[H\u{1B}[2J" + lines.joined(separator: "\n"))
 }
@@ -229,12 +229,12 @@ func printSummary(_ state: LiveState) {
         print("  " + pad(app.displayName, 30) + both(bytes) + String(format: "   %5.1f%%", share) + "   exact: \(bytes.down) down")
     }
     print("")
-    print("Reconciled minutes (apps + Mac system must equal the true total):")
+    print("Reconciled minutes (all sources must equal the true total):")
     for minute in state.minutes {
         let sum = minute.apps.values.reduce(ByteCounts.zero, +)
-        let system = minute.apps[.macSystem] ?? .zero
-        let share = minute.total.total > 0 ? Double(system.total) / Double(minute.total.total) * 100 : 0
-        print("  \(clock.string(from: minute.minute).prefix(5))  total \(both(minute.total))  sum \(both(sum))  \(sum == minute.total ? "✓" : "✗")  Mac system \(String(format: "%.1f", share))%\(minute.idle ? "  idle" : "")")
+        let unclear = minute.apps.filter { !$0.key.isIdentified }.values.reduce(.zero, +)
+        let share = minute.total.total > 0 ? Double(unclear.total) / Double(minute.total.total) * 100 : 0
+        print("  \(clock.string(from: minute.minute).prefix(5))  total \(both(minute.total))  sum \(both(sum))  \(sum == minute.total ? "✓" : "✗")  source unclear \(String(format: "%.1f", share))%\(minute.idle ? "  idle" : "")")
     }
 }
 

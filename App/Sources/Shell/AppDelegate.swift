@@ -92,7 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
                 self?.mainWindow?.show()
                 if let key = defaults.string(forKey: "showApp") {
-                    self?.model.detailApp = self?.model.identity(forKey: key)
+                    if let app = self?.model.identity(forKey: key) { self?.model.showDetails(app) }
                 }
             }
         }

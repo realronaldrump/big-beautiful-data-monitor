@@ -39,6 +39,16 @@ public enum FriendlyBytes {
         return String(format: "%.1f %@", rounded, unit)
     }
 
+    /// Extra precision in the inspector, where the individual amounts matter.
+    public static func detail(_ bytes: UInt64) -> String {
+        if bytes == 0 { return "0 KB" }
+        if bytes < 1_000 { return "<1 KB" }
+        let unit: (Double, String) = bytes >= 1_000_000_000 ? (1e9, "GB")
+            : bytes >= 1_000_000 ? (1e6, "MB") : (1e3, "KB")
+        let value = (Double(bytes) / unit.0).formatted(.number.precision(.fractionLength(0...2)))
+        return "\(value) \(unit.1)"
+    }
+
     public static func rate(_ bytesPerSecond: UInt64) -> String {
         format(bytesPerSecond) + "/s"
     }

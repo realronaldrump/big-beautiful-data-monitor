@@ -10,6 +10,7 @@ struct NowView: View {
     @Environment(\.animationsActive) private var animationsActive
     @State private var pond = PondSimulation()
     @State private var hovered: String?
+    @State private var overTotal = false
 
     /// Icons are rendered once at this size and scaled per bubble, so they stay crisp.
     nonisolated private static let iconSize: CGFloat = 96
@@ -19,9 +20,15 @@ struct NowView: View {
             let apps = Array(model.liveApps.sorted { $0.rate > $1.rate }.prefix(10))
             let colors = Dictionary(uniqueKeysWithValues: apps.map { ($0.id, model.visuals.color(for: $0.identity)) })
             ZStack {
+                // The center responds to the same rate as the menu bar wave.
+                TidePool(level: model.menuLevel)
+                    .scaleEffect(overTotal && !reduceMotion ? 1.04 : 1)
+                    .animation(.snappy(duration: 0.35), value: overTotal)
+                    .frame(width: min(354, geometry.size.height * 0.60), height: min(354, geometry.size.height * 0.60))
+                    .position(x: geometry.size.width / 2, y: geometry.size.height / 2 + 14)
                 // The whole pond is one canvas: cheap enough to stay smooth at 30 frames a second.
                 TimelineView(.animation(minimumInterval: reduceMotion ? 1 / 15 : 1 / 24, paused: !animationsActive)) { context in
-                    let state = pond.step(apps: apps, colors: colors, size: geometry.size, now: context.date, reduceMotion: reduceMotion)
+                    let state = pond.step(apps: apps, colors: colors, size: geometry.size, now: context.date, reduceMotion: reduceMotion, stationary: hovered)
                     Canvas { canvas, _ in
                         for particle in state.particles {
                             let size = particle.size
@@ -41,7 +48,12 @@ struct NowView: View {
                 }
                 // Rasterize on the GPU rather than the CPU.
                 .drawingGroup()
-                BigNumberView(bytes: model.today.total, caption: "today", size: 68, override: hoverCaption, topApp: model.topAppToday)
+                BigNumberView(bytes: model.today.total, caption: "Data used today", size: 64,
+                              override: hoverCaption, group: model.todayGroup, breakdown: model.today)
+                    .onHover { overTotal = $0 }
+                    .onTapGesture { model.showToday() }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { model.showToday() }
                     .position(x: geometry.size.width / 2, y: geometry.size.height / 2 + 14)
             }
             .contentShape(Rectangle())
@@ -51,12 +63,12 @@ struct NowView: View {
                 case .ended: hovered = nil
                 }
             }
-            .gesture(SpatialTapGesture().onEnded { value in
-                if let bubble = pond.bubble(at: value.location) { model.detailApp = bubble.identity }
+            .simultaneousGesture(SpatialTapGesture().onEnded { value in
+                if let bubble = pond.bubble(at: value.location) { model.showDetails(bubble.identity) }
             })
             .animation(Theme.spring, value: hovered)
         }
-        .padding(.top, 40)
+        .padding(.bottom, 26)
     }
 
     /// A glass bubble drawn by hand: a soft glow in the app's color, a translucent body,
@@ -100,11 +112,48 @@ struct NowView: View {
     private var hoverCaption: String? {
         guard let hovered, let identity = model.identity(forKey: hovered) else { return nil }
         let live = model.liveApps.first { $0.id == hovered }
-        let today = FriendlyBytes.format(model.todayByApp[hovered]?.total ?? 0)
+        let today = FriendlyBytes.format(hovered == MonitorModel.allApps.key ? model.today.total : (model.todayByApp[hovered]?.total ?? 0))
         if let live, live.rate >= 1_000 {
             return "\(identity.displayName) · \(FriendlyBytes.rate(UInt64(live.rate))) now · \(today) today"
         }
         return "\(identity.displayName) · \(today) today"
+    }
+}
+
+/// Soft, concentric ripples refract around the total. Animation pauses when
+/// occluded and falls back to a still surface under Reduce Motion.
+private struct TidePool: View {
+    let level: Double
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.animationsActive) private var active
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 15, paused: reduce || !active)) { context in
+            let time = reduce ? 0 : context.date.timeIntervalSinceReferenceDate
+            Canvas { canvas, size in
+                let radius = size.width * 0.5
+                let center = CGPoint(x: radius, y: radius)
+                let body = Path(ellipseIn: CGRect(x: 12, y: 12, width: size.width - 24, height: size.height - 24))
+                canvas.fill(body, with: .radialGradient(Gradient(colors: [.pane.opacity(0.44), .waveBlue.opacity(0.06), .waveCyan.opacity(0.11)]),
+                                                        center: center, startRadius: radius * 0.32, endRadius: radius))
+                let tint = GraphicsContext.Shading.linearGradient(Gradient(colors: [.waveCyan, .waveBlue, .wavePurple]),
+                                                                 startPoint: .zero, endPoint: CGPoint(x: size.width, y: size.height))
+                for strand in 0..<9 {
+                    var path = Path()
+                    for segment in 0...100 {
+                        let a = Double(segment) * 2 * Double.pi / 100
+                        let phase = time * 0.35 + Double(strand) * 0.24
+                        let wave = sin(3 * a + phase) + 0.54 * sin(5 * a - phase * 1.3)
+                        let r = radius - 13 + (Double(strand) - 4) * 1.8 + wave * (3 + level * 6)
+                        let point = CGPoint(x: center.x + cos(a)*r, y: center.y + sin(a)*r)
+                        if segment == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                    }
+                    canvas.opacity = (strand == 4 ? 0.47 : 0.165) * (0.7 + level * 0.5)
+                    canvas.stroke(path, with: tint, lineWidth: strand == 4 ? 1.4 : 0.75)
+                }
+            }
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 }
 
@@ -157,13 +206,13 @@ final class PondSimulation {
     private var lastTime: Date?
     private var spawnDebt: [String: Double] = [:]
 
-    func step(apps: [LiveApp], colors: [String: Color], size: CGSize, now: Date, reduceMotion: Bool) -> State {
+    func step(apps: [LiveApp], colors: [String: Color], size: CGSize, now: Date, reduceMotion: Bool, stationary: String?) -> State {
         let dt = min(1.0 / 20, max(0, now.timeIntervalSince(lastTime ?? now)))
         lastTime = now
         let center = CGPoint(x: size.width / 2, y: size.height / 2 + 14)
         let ring = CGSize(width: size.width * 0.34, height: size.height * 0.33)
         let base = min(size.width, size.height)
-        let minRadius: CGFloat = 26
+        let minRadius: CGFloat = 29
         let maxRadius = max(minRadius + 10, base * 0.13)
 
         // Arrivals and departures.
@@ -209,6 +258,13 @@ final class PondSimulation {
                 continue
             }
 
+            if bubble.id == stationary && bubble.active {
+                bubble.velocity = .zero
+                bubbles[key] = bubble
+                spawnParticles(for: bubble, dt: dt)
+                continue
+            }
+
             var force = CGVector.zero
             // A soft spring toward the ring around the total.
             let offset = CGVector(dx: bubble.position.x - center.x, dy: bubble.position.y - center.y)
@@ -233,7 +289,7 @@ final class PondSimulation {
                 }
             }
             // Keep clear of the total in the middle.
-            let ellipse = sqrt(pow(offset.dx / (150 + bubble.radius), 2) + pow(offset.dy / (82 + bubble.radius), 2))
+            let ellipse = sqrt(pow(offset.dx / (174 + bubble.radius), 2) + pow(offset.dy / (137 + bubble.radius), 2))
             if ellipse < 1 {
                 let length = max(1, sqrt(offset.dx * offset.dx + offset.dy * offset.dy))
                 force.dx += offset.dx / length * (1 - ellipse) * 160
@@ -257,6 +313,8 @@ final class PondSimulation {
         // Faded-out bubbles leave the pond.
         for key in order where bubbles[key].map({ !$0.active && $0.opacity < 0.02 }) ?? true {
             bubbles[key] = nil
+            spawnDebt[key + ".down"] = nil
+            spawnDebt[key + ".up"] = nil
         }
         order.removeAll { bubbles[$0] == nil }
 

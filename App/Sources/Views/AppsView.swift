@@ -18,7 +18,7 @@ private struct OverviewRow: Identifiable {
 /// Shared widths, so the sort header lines up with the rows.
 private enum Column {
     static let icon: CGFloat = 28
-    static let name: CGFloat = 190
+    static let name: CGFloat = 174
     static let amount: CGFloat = 72
     static let total: CGFloat = 80
     static let spacing: CGFloat = 14
@@ -29,7 +29,8 @@ private enum Column {
 /// or a custom range, with the period's total on top. Click a column to sort; click an app to open it.
 struct AppsView: View {
     @Environment(MonitorModel.self) private var model
-    @State private var stored: [AppTotal] = []
+    @State private var stored: UsageReport?
+    @State private var comparison: Comparison?
     @State private var firstDay: Date?
     @State private var loaded = false
     @State private var hovered: String?
@@ -45,18 +46,27 @@ struct AppsView: View {
         let calendar = Calendar.current
         let period = model.overviewPeriod
         let interval = period.interval(calendar: calendar, firstDay: firstDay)
-        let rows = makeRows(includeUnsaved: interval.contains(Date()))
-        let total = rows.reduce(0) { $0 + $1.bytes.total }
+        let group = (stored?.interval == interval ? stored : nil)?.adding(model.pending).all ?? UsageGroup()
+        let scope = model.overviewScope
+        let rows = group.ranked(scope).map { source in
+            OverviewRow(identity: source.identity, bytes: source.traffic[scope],
+                        hotspot: scope == .all ? source.traffic.hotspot : .zero)
+        }
+        let total = group.total[scope].total
         let hoveredRow = hovered.flatMap { key in rows.first { $0.id == key } }
 
-        VStack(spacing: 12) {
+        @Bindable var model = model
+        VStack(spacing: 10) {
             header(period)
             if period.kind == .custom { rangePickers(period) }
             BigNumberView(bytes: hoveredRow?.bytes.total ?? total,
-                          caption: period.caption(calendar: calendar, firstDay: firstDay), size: 50,
+                          caption: period.caption(calendar: calendar, firstDay: firstDay), size: 46,
                           override: hoveredRow.map { share($0, of: total) },
-                          topApp: rows.max { $0.bytes.total < $1.bytes.total }?.identity)
-                .padding(.bottom, 4)
+                          group: group, scope: scope)
+            if let line = comparison?.line(scope, pending: model.pending), stored?.interval == interval {
+                Text(line).font(.system(size: 12, design: .rounded)).foregroundStyle(Color.softInk)
+            }
+            ScopePicker(selection: $model.overviewScope, total: group.total)
             if !rows.isEmpty {
                 list(sorted(rows), peak: rows.map(\.bytes.total).max() ?? 0)
             } else if loaded {
@@ -66,8 +76,9 @@ struct AppsView: View {
             }
         }
         .frame(maxWidth: 760)
-        .padding(.horizontal, 28)
-        .padding(.top, 54)
+        .padding(.horizontal, 22)
+        .padding(.top, 6)
+        .padding(.bottom, 15)
         .frame(maxWidth: .infinity)
         .task(id: LoadKey(period: period, version: model.dataVersion)) { await load(period) }
     }
@@ -95,17 +106,17 @@ struct AppsView: View {
             } label: {
                 HStack(spacing: 7) {
                     Text(period.title(calendar: calendar))
-                        .font(.system(size: 17, weight: .medium, design: .rounded))
+                        .font(.system(size: 18, weight: .semibold, design: .rounded))
                         .contentTransition(.opacity)
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.softInk)
                 }
                 .padding(.horizontal, 6)
             }
             .menuStyle(.button)
             .menuIndicator(.hidden)
-            .buttonStyle(.glass)
+            .buttonStyle(WaterButton())
             .fixedSize()
             .help("Choose a period")
             .frame(minWidth: 240)
@@ -126,7 +137,7 @@ struct AppsView: View {
         return HStack(spacing: 10) {
             DayButton(day: first, label: "First day")
             Text("to")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.softInk)
             DayButton(day: last, label: "Last day")
         }
         .font(.system(size: 13, design: .rounded))
@@ -152,22 +163,27 @@ struct AppsView: View {
     private func list(_ rows: [OverviewRow], peak: UInt64) -> some View {
         VStack(spacing: 4) {
             sortHeader(count: rows.count)
+                .padding(.top, 10)
             ScrollView {
                 LazyVStack(spacing: 2) {
                     ForEach(rows) { row in
                         AppRowView(row: row, peak: peak, isHovered: hovered == row.id)
                             .onHover { inside in hovered = inside ? row.id : (hovered == row.id ? nil : hovered) }
-                            .onTapGesture { model.detailApp = row.identity }
+                            .onTapGesture { model.showDetails(row.identity, period: model.overviewPeriod, scope: model.overviewScope) }
+                            .accessibilityAction { model.showDetails(row.identity, period: model.overviewPeriod, scope: model.overviewScope) }
                     }
                 }
-                .padding(.bottom, 24)
+                .padding(.bottom, 12)
             }
+            .id(model.overviewScope)
         }
+        .padding(.horizontal, 8)
+        .waterSurface(23)
     }
 
     private func sortHeader(count: Int) -> some View {
         HStack(spacing: Column.spacing) {
-            sortButton(.name, help: "Sort by name", trailing: false) { Text(count == 1 ? "1 app" : "\(count) apps") }
+            sortButton(.name, help: "Sort by name", trailing: false) { Text(count == 1 ? "1 source" : "\(count) sources") }
                 .frame(width: Column.icon + Column.spacing + Column.name, alignment: .leading)
             Spacer(minLength: 0)
             sortButton(.down, help: "Sort by downloads", trailing: true) { Image(systemName: "arrow.down") }
@@ -204,7 +220,7 @@ struct AppsView: View {
                 label()
                 if active && !trailing { arrow }
             }
-            .foregroundStyle(active ? .secondary : .tertiary)
+            .foregroundStyle(active ? Color.lagoon : .softInk)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -215,10 +231,11 @@ struct AppsView: View {
         VStack(spacing: 10) {
             Image(systemName: "moon.zzz")
                 .font(.system(size: 28, weight: .light))
-            Text("Nothing used in this period")
+            Text(model.warning ?? (model.overviewScope == .all ? "No data recorded for this period" :
+                    model.overviewScope == .hotspot ? "No hotspot use recorded" : "No activity recorded while away"))
                 .font(.system(size: 15, design: .rounded))
         }
-        .foregroundStyle(.tertiary)
+        .foregroundStyle(Color.currentBlue)
         .frame(maxHeight: .infinity)
         .transition(.opacity)
     }
@@ -226,24 +243,10 @@ struct AppsView: View {
     private func share(_ row: OverviewRow, of total: UInt64) -> String {
         let percent = total == 0 ? 0 : Double(row.bytes.total) / Double(total) * 100
         let text = percent < 1 ? "less than 1%" : "\(Int(percent.rounded()))%"
-        return "\(row.identity.displayName) · \(text) of all data"
+        return "\(row.identity.displayName) · \(text) of this data"
     }
 
     // MARK: - Data
-
-    private func makeRows(includeUnsaved: Bool) -> [OverviewRow] {
-        var rows: [String: OverviewRow] = [:]
-        for total in stored {
-            rows[total.app.identity.key] = OverviewRow(identity: total.app.identity, bytes: total.bytes, hotspot: total.hotspot)
-        }
-        if includeUnsaved {
-            for (key, bytes) in model.unsavedByApp {
-                guard let identity = rows[key]?.identity ?? model.identity(forKey: key) else { continue }
-                rows[key, default: OverviewRow(identity: identity, bytes: .zero, hotspot: .zero)].bytes += bytes
-            }
-        }
-        return Array(rows.values)
-    }
 
     private func sorted(_ rows: [OverviewRow]) -> [OverviewRow] {
         rows.sorted { a, b in
@@ -266,16 +269,15 @@ struct AppsView: View {
 
     private func load(_ period: UsagePeriod) async {
         let calendar = Calendar.current
-        let result = await model.query { db -> (firstDay: Date?, totals: [AppTotal]) in
+        guard let result = await model.query({ db in
             let first = try db.firstDay()
-            return (first, try db.appTotals(in: period.interval(calendar: calendar, firstDay: first)))
-        }
-        for total in result?.totals ?? [] { model.visuals.cacheColor(total.app) }
-        withAnimation(Theme.softSpring) {
-            firstDay = result?.firstDay
-            stored = result?.totals ?? []
-            loaded = true
-        }
+            return try (first, db.report(in: period.interval(calendar: calendar, firstDay: first)),
+                        Comparison.load(db: db, period: period))
+        }) else { return }
+        firstDay = result.0
+        stored = result.1
+        comparison = result.2
+        loaded = true
     }
 }
 
@@ -292,7 +294,7 @@ private struct DayButton: View {
                           : day.formatted(.dateTime.month(.abbreviated).day().year()))
                 .padding(.horizontal, 2)
         }
-        .buttonStyle(.glass)
+        .buttonStyle(WaterButton())
         .accessibilityLabel("\(label), \(day.formatted(date: .long, time: .omitted))")
         .popover(isPresented: $picking, arrowEdge: .bottom) {
             DatePicker(label, selection: $day, in: ...Date(), displayedComponents: .date)
@@ -320,7 +322,7 @@ private struct AppRowView: View {
                 if !row.hotspot.isZero {
                     Image(systemName: "personalhotspot")
                         .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Color.currentBlue)
                         .help("\(FriendlyBytes.format(row.hotspot.total)) over an iPhone hotspot")
                 }
             }
@@ -330,16 +332,17 @@ private struct AppRowView: View {
                 .frame(width: Column.amount, alignment: .trailing)
             amount(row.bytes.up)
                 .frame(width: Column.amount, alignment: .trailing)
-            Text(FriendlyBytes.format(row.bytes.total))
+            Text(FriendlyBytes.detail(row.bytes.total))
                 .fontWeight(.medium)
                 .contentTransition(.numericText(value: Double(row.bytes.total)))
                 .frame(width: Column.total, alignment: .trailing)
         }
         .font(.system(size: 14, design: .rounded))
+        .lineLimit(1).minimumScaleFactor(0.81)
         .monospacedDigit()
         .padding(.horizontal, Column.inset)
         .frame(height: 44)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.primary.opacity(isHovered ? 0.06 : 0)))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.waveBlue.opacity(isHovered ? 0.115 : 0)))
         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .animation(.easeInOut(duration: 0.2), value: isHovered)
         .animation(Theme.spring, value: row.bytes)
@@ -351,9 +354,9 @@ private struct AppRowView: View {
 
     @ViewBuilder private func amount(_ bytes: UInt64) -> some View {
         if bytes == 0 {
-            Text("–").foregroundStyle(.quaternary)
+            Text("–").foregroundStyle(Color.softInk.opacity(0.68))
         } else {
-            Text(FriendlyBytes.format(bytes)).foregroundStyle(.secondary)
+            Text(FriendlyBytes.detail(bytes)).foregroundStyle(Color.softInk)
         }
     }
 }
@@ -371,14 +374,16 @@ private struct UsageBar: View {
             let length = bytes.isZero ? 0 : max(5, geometry.size.width * fraction)
             let downShare = bytes.total == 0 ? 1 : Double(bytes.down) / Double(bytes.total)
             HStack(spacing: 0) {
-                Rectangle().fill(color)
+                Rectangle().fill(LinearGradient(colors: [color.opacity(0.74), color], startPoint: .leading, endPoint: .trailing))
                     .frame(width: length * downShare)
                 Rectangle().fill(color.uploadShade())
                     .frame(width: length * (1 - downShare))
             }
-            .frame(width: length, height: 8)
+            .frame(width: length, height: 7)
             .clipShape(Capsule())
-            .frame(maxHeight: .infinity)
+            .shadow(color: color.opacity(0.28), radius: 4)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(Capsule().fill(Color.lineInk.opacity(0.08)).frame(height: 7))
         }
         .frame(minWidth: 60)
         .frame(height: 10)
