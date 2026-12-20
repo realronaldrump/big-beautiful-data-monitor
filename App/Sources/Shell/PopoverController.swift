@@ -45,7 +45,10 @@ final class PopoverController: NSObject, NSWindowDelegate {
     }
 
     func show(from button: NSStatusBarButton) {
+        guard let buttonWindow = button.window, let screen = buttonWindow.screen ?? NSScreen.main else { return }
         self.button = button
+        // Refresh the visible snapshot before SwiftUI measures the panel.
+        model.isPopoverOpen = true
         let content = PopoverView(model: model,
                                   openWindow: { [weak self] in self?.close(); self?.openWindow() },
                                   openApp: { [weak self] app in
@@ -60,7 +63,6 @@ final class PopoverController: NSObject, NSWindowDelegate {
         glass.contentView = hosting
         let size = hosting.fittingSize
 
-        guard let buttonWindow = button.window, let screen = buttonWindow.screen ?? NSScreen.main else { return }
         let anchor = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
         let visible = screen.visibleFrame
         let x = min(max(anchor.midX - size.width / 2, visible.minX + 8), visible.maxX - size.width - 8)
@@ -75,7 +77,6 @@ final class PopoverController: NSObject, NSWindowDelegate {
             panel.animator().alphaValue = 1
         }
         button.highlight(true)
-        model.isPopoverOpen = true
 
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "keepPopoverOpen") { return }

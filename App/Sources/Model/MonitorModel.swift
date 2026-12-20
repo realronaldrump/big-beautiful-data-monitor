@@ -57,8 +57,17 @@ final class MonitorModel {
     private(set) var ribbonScale: Double = MonitorModel.ribbonFloor
     /// Apps moving data now, in a stable order (new arrivals join at the end).
     private(set) var liveApps: [LiveApp] = []
-    private(set) var menuLevel: Double = 0
-    private(set) var currentRate = ByteCounts.zero
+    struct LiveReading: Equatable {
+        var level: Double = 0
+        var rate = ByteCounts.zero
+    }
+
+    // The AppKit status button polls this value even when no SwiftUI surface
+    // is visible. Publishing it to a covered window would wake its entire view graph.
+    @ObservationIgnored private(set) var menuReading = LiveReading()
+    private(set) var displayedReading = LiveReading()
+    var currentRate: ByteCounts { displayedReading.rate }
+    var menuLevel: Double { displayedReading.level }
     /// False when `nettop`'s format changed after a macOS update: totals still work, apps do not.
     private(set) var perAppAvailable = true
     /// Bumps after each saved minute and after a reset, so history views reload.
@@ -90,8 +99,8 @@ final class MonitorModel {
 
     // MARK: Visibility (drives sampling rates and animation)
 
-    var isPopoverOpen = false { didSet { visibilityChanged() } }
-    var isWindowVisible = false { didSet { visibilityChanged() } }
+    var isPopoverOpen = false { didSet { if oldValue != isPopoverOpen { visibilityChanged() } } }
+    var isWindowVisible = false { didSet { if oldValue != isWindowVisible { visibilityChanged() } } }
     var isAnythingVisible: Bool { isPopoverOpen || isWindowVisible }
 
     // MARK: Settings (only three)
@@ -121,6 +130,7 @@ final class MonitorModel {
 
     private var storedToday: UsageReport?
     private var loadedVersion = -1
+    private var historyNeedsDisplay = false
     private var refreshing = false
     private var retryReadAt = Date.distantPast
     private var timer: Timer?
@@ -205,7 +215,7 @@ final class MonitorModel {
 
     func wake() {
         recorder.start()
-        menuLevel = 0
+        menuReading = LiveReading()
         liveApps = []
         ribbonScale = Self.ribbonFloor
         tick()
@@ -229,8 +239,8 @@ final class MonitorModel {
         identities = [:]
         liveApps = []
         ribbon = []
-        menuLevel = 0
-        currentRate = .zero
+        menuReading = LiveReading()
+        displayedReading = LiveReading()
         ribbonScale = Self.ribbonFloor
         detail = nil
         shownDay = Date()
@@ -238,6 +248,7 @@ final class MonitorModel {
         overviewScope = .all
         UserDefaults.standard.removeObject(forKey: "dismissedMoments")
         loadedVersion = -1
+        historyNeedsDisplay = false
         dataVersion += 1
         retryReadAt = .distantPast
         tick()
@@ -280,24 +291,27 @@ final class MonitorModel {
         let live = recorder.live
 
         // Menu bar: the wave eases toward the last couple of seconds' activity.
-        currentRate = live.currentRate(now: now)
-        menuLevel += (Self.level(forRate: Double(currentRate.total)) - menuLevel) * 0.45
+        menuReading.rate = live.currentRate(now: now)
+        menuReading.level += (Self.level(forRate: Double(menuReading.rate.total)) - menuReading.level) * 0.45
         onMenuBarChange?()
 
         let day = Calendar.current.dateInterval(of: .day, for: now)!
-        let snapshot = recorder.snapshot
-        if storedToday?.interval != day || snapshot.version != loadedVersion || readWarning != nil {
+        // Keep the stored day warm for a quick reopen. Skip open-minute
+        // reconciliation and all per-second SwiftUI writes while hidden.
+        if storedToday?.interval != day || recorder.committedVersion != loadedVersion || readWarning != nil {
             if !refreshing && now >= retryReadAt { reloadStored(day) }
         }
+        guard isAnythingVisible else { return }
+        displayedReading = menuReading
+        let snapshot = recorder.snapshot
         if snapshot.version == loadedVersion && storedToday?.interval == day {
             updateTotals(snapshot)
         } else if recorder.database == nil {
             storedToday = UsageReport(day)
             updateTotals(snapshot)
         }
-        guard isAnythingVisible else { return }
-        updateRibbon(live, now: now)
-        updateLiveApps(live, now: now)
+        if isPopoverOpen { updateRibbon(live, now: now) }
+        if isPopoverOpen || mainTab == .now { updateLiveApps(live, now: now) }
     }
 
     /// 0 when idle, about 0.6 at 1 MB/s, 1 at 50 MB/s: a log scale, so small activity still shows.
@@ -364,9 +378,11 @@ final class MonitorModel {
         pending = snapshot.pending
         todayGroup = storedToday?.adding(pending).all ?? UsageGroup()
         today = todayGroup.total.bytes
-        if isAnythingVisible {
-            todayByApp = todayGroup.sources.mapValues(\.traffic.bytes)
-            for row in todayGroup.sources.values where identities[row.id] == nil { identities[row.id] = row.identity }
+        todayByApp = todayGroup.sources.mapValues(\.traffic.bytes)
+        for row in todayGroup.sources.values where identities[row.id] == nil { identities[row.id] = row.identity }
+        if historyNeedsDisplay {
+            historyNeedsDisplay = false
+            dataVersion += 1
         }
     }
 
@@ -379,8 +395,7 @@ final class MonitorModel {
                 let (version, report) = try await Task.detached(priority: .utility) {
                     try recorder.read { try $0.report(in: day) }
                 }.value
-                let snapshot = recorder.snapshot
-                guard version == snapshot.version, day == Calendar.current.dateInterval(of: .day, for: Date()) else { return }
+                guard version == recorder.committedVersion, day == Calendar.current.dateInterval(of: .day, for: Date()) else { return }
                 if let old = storedToday?.interval, old.start != day.start {
                     if old.start <= shownDay && shownDay < old.end { shownDay = day.start }
                     if ![UsagePeriod.Kind.custom, .allTime].contains(overviewPeriod.kind),
@@ -390,9 +405,12 @@ final class MonitorModel {
                 }
                 storedToday = report
                 loadedVersion = version
-                updateTotals(snapshot)
+                historyNeedsDisplay = true
                 readWarning = nil
-                dataVersion += 1
+                if isAnythingVisible {
+                    let snapshot = recorder.snapshot
+                    if snapshot.version == version { updateTotals(snapshot) }
+                }
             } catch { reportReadFailure(error) }
         }
     }

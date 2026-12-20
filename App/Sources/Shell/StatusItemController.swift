@@ -39,11 +39,12 @@ final class StatusItemController: NSObject {
         guard let button = item.button else { return }
         // Redraw only for a real change: a little hysteresis keeps faint background traffic
         // from nudging the wave (and waking the menu bar) every second.
-        let raw = model.menuLevel * Double(MenuBarWave.steps)
+        let reading = model.menuReading
+        let raw = reading.level * Double(MenuBarWave.steps)
         let step = abs(raw - Double(shownStep)) >= 0.75 ? Int(raw.rounded()) : shownStep
         let warning = model.warning
         let attention = warning != nil
-        let rates = MenuBarRates(model.currentRate)
+        let rates = MenuBarRates(reading.rate)
         let visible = model.showSpeedInMenuBar ? rates : nil
         if step != shownStep || attention != shownAttention || visible != shownRates {
             let wave = MenuBarWave.image(level: Double(step) / Double(MenuBarWave.steps), attention: attention)

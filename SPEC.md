@@ -119,7 +119,7 @@ Target under 1% average CPU and under 80 MB of memory, with no noticeable batter
 | Situation | Total counters | Per-app sampling | Drawing |
 | --- | --- | --- | --- |
 | Popover or window open | every 1 s | every 1 s | smooth live animation |
-| Everything closed | every 1 s | every 10 s | menu bar wave redrawn once a second, no animation loop |
+| Panel closed and main window closed, minimized or fully covered | every 1 s | every 10 s after a short delay | only the menu bar refreshes once a second |
 | Mac asleep | stopped | stopped | none |
 
 - Change the per-app interval after the next complete delta. Restarting `nettop` mid-sample loses attribution for the elapsed seconds.
@@ -127,6 +127,8 @@ Target under 1% average CPU and under 80 MB of memory, with no noticeable batter
 - Stop sampling on sleep and restart on wake (`NSWorkspace` notifications). Keep sampling when only the display is off, since overnight iCloud and update traffic is part of the story.
 - All parsing and aggregation run off the main thread; the UI reads snapshots.
 - Animation loops (`TimelineView`, `Canvas`) run only while a window is visible.
+- Keep the status item’s live readings separate from SwiftUI’s observable display values.
+  While hidden, cache saved totals on commit and defer open-minute reconciliation until a view appears.
 - If `nettop` itself exceeds the CPU budget in testing, lengthen the closed-state interval first.
 
 ## Zero maintenance

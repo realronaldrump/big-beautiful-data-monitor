@@ -73,6 +73,9 @@ folder; `install.sh` is what puts the real one in Applications.)
 The Mac’s physical network counters give the total each second, including local network transfers.
 Live rates divide the bytes in the last few readings by the time they actually covered.
 They update every second, including with all windows closed. Recording gaps never count as live speed.
+When the panel is closed and the main window is closed, minimized or fully covered, only the menu bar
+receives live display updates. Recording continues. The next visible view refreshes from the latest saved
+and in-progress minutes.
 A long-running `nettop` samples apps every second with a window open and every 10 seconds otherwise.
 It finishes the current sample before changing speeds, so opening the window can take up to
 10 seconds to refresh the app breakdown. The total keeps updating every second.
@@ -160,3 +163,7 @@ cd Engine && swift test
 ```bash
 Engine/.build/release/engine-probe --report
 ```
+
+Run `./Tools/check_background.sh` from the project root to check the real display model with a
+temporary database and synthetic readings. The check verifies that a background tick updates the
+menu bar without invalidating hidden views, then verifies that reopening shows the correct totals.

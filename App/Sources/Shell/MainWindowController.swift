@@ -16,8 +16,9 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         let window = self.window ?? makeWindow()
         self.window = window
         NSApp.activate()
+        if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
-        model.isWindowVisible = true
+        updateVisibility()
     }
 
     private func makeWindow() -> NSWindow {
@@ -39,14 +40,19 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        guard let closing = notification.object as? NSWindow, closing === window else { return }
         model.isWindowVisible = false
         model.detail = nil
-        window?.contentViewController = nil
         window = nil
+        closing.contentViewController = nil
     }
 
-    func windowDidChangeOcclusionState(_ notification: Notification) {
+    func windowDidMiniaturize(_ notification: Notification) { updateVisibility() }
+    func windowDidDeminiaturize(_ notification: Notification) { updateVisibility() }
+    func windowDidChangeOcclusionState(_ notification: Notification) { updateVisibility() }
+
+    private func updateVisibility() {
         guard let window else { return }
-        model.isWindowVisible = window.isVisible && window.occlusionState.contains(.visible)
+        model.isWindowVisible = window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
     }
 }

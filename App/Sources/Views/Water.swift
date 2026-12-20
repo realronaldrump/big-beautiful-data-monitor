@@ -227,7 +227,6 @@ struct WaveSwitch<Key: Hashable>: View {
 struct LiveSpeed: View {
     let rate: ByteCounts
     var large = false
-    @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -260,8 +259,6 @@ struct LiveSpeed: View {
                 .font(.system(size: large ? 21 : (compact ? 13 : 15), weight: .semibold, design: .rounded))
                 .monospacedDigit().lineLimit(1).minimumScaleFactor(0.85)
                 .frame(width: large ? 115 : (compact ? 72 : 78), alignment: compact ? .trailing : .center)
-                .contentTransition(reduced ? .identity : .numericText(value: Double(bytes)))
-                .animation(reduced ? nil : .easeOut(duration: 0.18), value: bytes)
         }
     }
 }

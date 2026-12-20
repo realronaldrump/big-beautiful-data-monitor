@@ -111,6 +111,8 @@ public final class UsageRecorder: @unchecked Sendable {
     }
 
     public var live: LiveBuffer { lock.withLock { buffer } }
+    /// Check cache freshness without reconciling the minutes still in progress.
+    public var committedVersion: Int { lock.withLock { version } }
     public var snapshot: RecordingSnapshot {
         lock.withLock { RecordingSnapshot(version: version, pending: pending + ledger.openMinutes) }
     }
