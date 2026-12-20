@@ -260,7 +260,8 @@ func samples(_ events: [NettopEvent]) -> [NettopSample] {
                               "node_repl": "Node.js", "adobe_licensing": "Adobe licensing",
                               "replicatord": "Widget and iPhone sync", "mstreamd": "Photos shared albums",
                               "rtcreportingd": "Diagnostics reports", "CategoriesServi": "Apple services",
-                              "com.apple.geod": "Maps", "git-remote-http": "Git"] {
+                              "com.apple.geod": "Maps", "git-remote-http": "Git",
+                              "AssetCacheLocat": "Network housekeeping", "findmylocateagent": "Find My"] {
             let result = resolver.resolve(pid: .max, nettopName: name)
             #expect(result.identity.displayName == label)
             #expect(result.identity.kind == .system && result.identity.isIdentified)
