@@ -113,7 +113,7 @@ Target under 1% average CPU and under 80 MB of memory, with no noticeable batter
 | Everything closed | every 1 s | every 10 s | menu bar wave redrawn once a second, no animation loop |
 | Mac asleep | stopped | stopped | none |
 
-- Changing the per-app interval means restarting the `nettop` child with a new interval. That is cheap and fine.
+- Change the per-app interval after the next complete delta. Restarting `nettop` mid-sample loses attribution for the elapsed seconds.
 - Very short-lived processes may be missed or reported after they exit. Reuse verified helper names only when unambiguous. Show the remaining uncertainty explicitly.
 - Stop sampling on sleep and restart on wake (`NSWorkspace` notifications). Keep sampling when only the display is off, since overnight iCloud and update traffic is part of the story.
 - All parsing and aggregation run off the main thread; the UI reads snapshots.

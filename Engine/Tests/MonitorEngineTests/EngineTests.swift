@@ -20,6 +20,23 @@ func samples(_ events: [NettopEvent]) -> [NettopSample] {
 }
 
 @Suite struct NettopParserTests {
+    @Test func openingTheWindowPreservesTheOutstandingBackgroundReading() {
+        let sampler = NettopSampler(interval: 10)
+        sampler.start()
+        sampler.setInterval(1)
+        // The ten-second child must finish its first delta. Killing it now
+        // loses everything since its baseline, even though the Mac counted it.
+        #expect(sampler.queue.sync { sampler.interval } == 10)
+        sampler.stop()
+        sampler.queue.sync {}
+        // If sleep interrupted the switch, wake at the latest requested cadence.
+        sampler.start()
+        let resumed = sampler.queue.sync { sampler.interval }
+        sampler.stop()
+        sampler.queue.sync {}
+        #expect(resumed == 1)
+    }
+
     @Test func parsesRealSummaryOutput() throws {
         let all = samples(parse(try fixture("summary_delta_raw")))
         #expect(all.count == 4)

@@ -26,6 +26,7 @@ public final class NettopSampler: @unchecked Sendable {
 
     public let queue: DispatchQueue
     public private(set) var interval: Int
+    private var requestedInterval: Int
     private var status: Status = .stopped
 
     private var childPID: pid_t = 0
@@ -48,6 +49,7 @@ public final class NettopSampler: @unchecked Sendable {
 
     public init(interval: Int = 1, queue: DispatchQueue = DispatchQueue(label: "nettop.sampler")) {
         self.interval = max(1, interval)
+        requestedInterval = self.interval
         self.queue = queue
     }
 
@@ -68,16 +70,12 @@ public final class NettopSampler: @unchecked Sendable {
         }
     }
 
-    /// Changing the interval restarts the child, which is cheap.
+    /// Switching children mid-interval loses the old child's unreported bytes.
+    /// Keep its actual interval for span calculations until the next complete delta.
     public func setInterval(_ seconds: Int) {
         queue.async { [self] in
-            let seconds = max(1, seconds)
-            guard seconds != interval else { return }
-            interval = seconds
-            guard wantsRunning, case .running = status else { return }
-            terminateChild()
-            setStatus(.stopped)
-            launch()
+            requestedInterval = max(1, seconds)
+            if childPID == 0 { interval = requestedInterval }
         }
     }
 
@@ -147,6 +145,7 @@ public final class NettopSampler: @unchecked Sendable {
 
     private func terminateChild() {
         dispatchPrecondition(condition: .onQueue(queue))
+        interval = requestedInterval
         flushItem?.cancel()
         watchdog?.cancel(); watchdog = nil
         exitSource?.cancel(); exitSource = nil
@@ -239,6 +238,12 @@ public final class NettopSampler: @unchecked Sendable {
 
     private func flushParser() {
         if let event = parser.flush() { handle(event) }
+        // A baseline contains lifetime totals. Wait for a delta even if the
+        // user opens the monitor immediately after launch or wake.
+        guard childPID > 0, requestedInterval != interval, parser.hasDeltaHeader, pending.isEmpty else { return }
+        terminateChild()
+        setStatus(.stopped)
+        launch()
     }
 
     private func handle(_ event: NettopEvent) {

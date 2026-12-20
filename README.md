@@ -70,6 +70,8 @@ folder; `install.sh` is what puts the real one in Applications.)
 
 The Mac’s physical network counters give the total each second, including local network transfers.
 A long-running `nettop` samples apps every second with a window open and every 10 seconds otherwise.
+It finishes the current sample before changing speeds, so opening the window can take up to
+10 seconds to refresh the app breakdown. The total keeps updating every second.
 The same reconciliation runs for pending and saved minutes, separately for each network. The app
 shares estimated packet headers by usage. Per-app amounts are estimates. Hotspot activity uses
 the expensive-path signal from macOS. While away uses minutes without keyboard or mouse input.

@@ -34,6 +34,9 @@ public struct NettopParser: Sendable {
     private var headersSeen = 0
     private var formatBroken = false
 
+    /// Even an idle network can emit just a header with no process rows.
+    var hasDeltaHeader: Bool { headersSeen > 1 && !formatBroken }
+
     public init() {}
 
     /// Feeds one line of output. Returns an event when a header line completes the previous sample.
