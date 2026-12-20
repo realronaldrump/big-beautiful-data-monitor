@@ -86,6 +86,16 @@ enum Schema {
                 UPDATE apps SET display_name = 'Background transfers' WHERE key = 'system.background';
                 """)
         }
+        migrator.registerMigration("v3-unrecognized-samples") { db in
+            try db.execute(sql: """
+                CREATE TABLE unrecognized_minute (
+                    minute INTEGER NOT NULL, network INTEGER NOT NULL, name TEXT NOT NULL,
+                    raw_down INTEGER NOT NULL, raw_up INTEGER NOT NULL,
+                    PRIMARY KEY (minute, network, name),
+                    FOREIGN KEY (minute, network) REFERENCES total_minute(minute, network) ON DELETE CASCADE
+                ) WITHOUT ROWID;
+                """)
+        }
         return migrator
     }()
 }

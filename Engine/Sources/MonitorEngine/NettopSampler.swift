@@ -22,6 +22,8 @@ public final class NettopSampler: @unchecked Sendable {
 
     /// Called on `queue` with each sample's rows and the time it arrived. Baseline samples are not delivered.
     public var onSample: (@Sendable (NettopSample, Date) -> Void)?
+    /// Cache identities while helpers are alive without counting lifetime traffic.
+    var onBaseline: (@Sendable (NettopSample) -> Void)?
     public var onStatus: (@Sendable (Status) -> Void)?
 
     public let queue: DispatchQueue
@@ -249,8 +251,11 @@ public final class NettopSampler: @unchecked Sendable {
     private func handle(_ event: NettopEvent) {
         switch event {
         case .sample(let sample):
-            if !sample.isBaseline { failures = 0 }
-            guard !sample.isBaseline else { return }
+            if sample.isBaseline {
+                onBaseline?(sample)
+                return
+            }
+            failures = 0
             onSample?(sample, Date())
         case .unexpectedFormat(let header):
             // Fall back to totals only. Restarting would not help; this needs a parser update.

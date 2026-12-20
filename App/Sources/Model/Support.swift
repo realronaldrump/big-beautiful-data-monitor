@@ -1,5 +1,20 @@
 import Foundation
+import MonitorEngine
 import ServiceManagement
+import UsageStore
+
+extension UsageGroup {
+    /// Sleeping or paused sampling is a different source of uncertainty from
+    /// a running app whose owner the monitor couldn't resolve.
+    func attributionSummary(_ scope: UsageScope = .all) -> String? {
+        let gaps = sources[AppIdentity.gap.key]?.traffic[scope].total ?? 0
+        let other = unclear(scope).total - gaps
+        var parts: [String] = []
+        if gaps > 0 { parts.append("Recording gaps \(FriendlyBytes.format(gaps))") }
+        if other > 0 { parts.append("Source unclear \(FriendlyBytes.format(other))") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
 
 /// Launch at login through `SMAppService`, on by default.
 enum LoginItem {

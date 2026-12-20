@@ -39,28 +39,29 @@ private struct Header: View {
     @Bindable var model: MonitorModel
 
     var body: some View {
-        ZStack {
-            HStack {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        WaveMark()
-                        Text("Data Monitor").font(.system(size: 16, weight: .bold, design: .rounded)).fixedSize()
-                    }
+        HStack(spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
                     WaveMark()
+                    Text("Data Monitor").font(.system(size: 16, weight: .bold, design: .rounded)).fixedSize()
                 }
-                Spacer()
-                if let warning = model.warning {
-                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Color.sunset)
-                        .help(warning).accessibilityLabel(warning)
-                }
-                LiveSpeed(rate: model.currentRate)
+                WaveMark()
             }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             WaveSwitch(selection: $model.mainTab, items: [
                 .init(id: .now, name: "Now", symbol: "waveform.path"),
                 .init(id: .day, name: "Day", symbol: "sun.max"),
                 .init(id: .month, name: "Month", symbol: "calendar"),
                 .init(id: .apps, name: "Apps", symbol: "square.grid.2x2")
             ])
+            HStack(spacing: 5) {
+                if let warning = model.warning {
+                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Color.sunset)
+                        .help(warning).accessibilityLabel(warning)
+                }
+                LiveSpeed(rate: model.currentRate)
+            }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.horizontal, 26)
         .padding(.top, 10)

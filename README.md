@@ -10,12 +10,14 @@ Logo artwork and its generation prompt are in [Branding](Branding/).
 
 ## Using it
 
-- **Menu bar.** The small wave rises and falls with live activity. Click it to open the panel.
-- **Panel.** A labeled daily total and the name and icon of the app using the most data, a ribbon
+- **Menu bar.** The small wave rises and falls with live activity. Download speed (↓) is above
+  upload speed (↑). Click it to open the panel. The numbers can be turned off in the ⋯ menu.
+- **Panel.** Live download and upload speeds, a daily total and the name and icon of the app using the most data, a ribbon
   of the last minute (downloads above the line, uploads below), and the apps active right now.
   Hover the total or its app label for today's downloaded and uploaded amounts; hover the ribbon for
   that second's speed, hover an icon for its name and today's amount. Click an icon for details.
-- **Open monitor** shows four views with a live speed readout, custom wave navigation, and light and dark appearances.
+- **Open monitor** shows both speeds in the header across all four views. Downloads are teal and uploads
+  are purple. In a narrow window the arrows and rates stack to keep both visible.
   - **Now** shows active apps around a ripple that responds to live activity. Busy apps swell, idle
     ones fade, and hovering holds a bubble steady for inspection. The center names the leading
     identifiable app and shows downloads and uploads on hover. Click the total here or in the
@@ -36,7 +38,7 @@ Logo artwork and its generation prompt are in [Branding](Branding/).
     Comparisons for periods in progress use completed local hours. The previous period must be covered by history.
     Click an app to open it for that same period and filter. Switch between days, weeks, months, years
     and all time, or click a date for the hourly breakdown. **Original selection** restores the starting context.
-- **⋯ menu** in the panel: Open at login, Show speed in menu bar, Reset data, Quit.
+- The panel’s **⋯ menu** controls Open at login, Show download and upload speeds in menu bar, Reset data and Quit.
 - Shortcuts while the window is in front: ⌘1 to ⌘4 switch views; ⌘W closes the window.
 
 ## Where things live
@@ -69,6 +71,8 @@ folder; `install.sh` is what puts the real one in Applications.)
 ## How it measures
 
 The Mac’s physical network counters give the total each second, including local network transfers.
+Live rates divide the bytes in the last few readings by the time they actually covered.
+They update every second, including with all windows closed. Recording gaps never count as live speed.
 A long-running `nettop` samples apps every second with a window open and every 10 seconds otherwise.
 It finishes the current sample before changing speeds, so opening the window can take up to
 10 seconds to refresh the app breakdown. The total keeps updating every second.
@@ -79,10 +83,13 @@ the expensive-path signal from macOS. While away uses minutes without keyboard o
 Backblaze runs its upload workers outside the main app. The monitor recognizes their package
 paths and uses the installed Backblaze name and icon. If a worker finishes before the next
 sample, its exact helper name can still identify it. Backblaze Restore keeps its own history.
-An exited `codex` command with no known owner appears as Codex CLI.
+Creative Cloud's external package helpers are recognized by their exact Adobe install paths.
+A generic “Setup” name alone cannot identify an installer. The monitor remembers owners seen in
+the initial snapshot and quiet readings so it can recognize workers that quit before their last transfer is reported.
+It also recognizes Mac Help, Translation, Tips, Apple Account, Adobe licensing and several command-line tools.
 
 The top app is the busiest identifiable application. If none can be identified, a named service
-may appear instead. **Source unclear** includes these separate entries in the app list.
+may appear instead. Summaries separate recording gaps from other unclear sources.
 
 - **Unrecognized apps** covers process activity the Mac reported without a recognizable owner.
 - **Unmatched traffic** is the remaining difference after accounting for apps, headers and relays.
@@ -90,6 +97,11 @@ may appear instead. **Source unclear** includes these separate entries in the ap
   when observed, but has no known app, network or transfer time and never drives the live speed.
 - Older combined “Mac system” amounts stay under **Source unclear**. A gap in retained legacy
   minutes marks the first minute after a break. Its total cannot tell us how much moved during the break.
+
+For unresolved samples the monitor keeps the short name reported by macOS and raw directional
+counts with the 30-day minute detail, locally. It records no command lines, executable paths for
+these samples, or network addresses. These diagnostic counts never add to the measured totals.
+`engine-probe --report --pids` includes today's unrecognized names for local investigation.
 
 ### Recovering older Backblaze usage
 
@@ -109,6 +121,14 @@ The tool makes a verified SQLite snapshot in the database’s `Backups` folder b
 It moves only supported upload-heavy activity out of the two old unknown categories. It skips
 recording gaps and keeps each network’s totals and while-away amounts intact. The repair
 doesn't save file names, and rerunning it leaves repaired history unchanged.
+
+### Recovering older Creative Cloud downloads
+
+The separate offline tool `Tools/repair_creative_cloud.py` takes a database path and previews matches
+against the local Creative Cloud download log. Only substantial download-heavy minutes in the old
+Unrecognized apps group that overlap completed package transfers are considered. Check concurrent
+activity before applying estimates. Open downloads, overnight transfers and recording gaps are skipped.
+It uses the same `--apply`, snapshot and verification process as the Backblaze repair.
 
 ### Other measurement details
 

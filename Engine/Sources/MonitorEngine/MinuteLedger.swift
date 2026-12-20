@@ -23,15 +23,18 @@ public struct MinuteSummary: Sendable, Codable {
     public let network: NetworkKind
     public let idle: Bool
     public let gap: RecordingGap?
+    /// Raw nettop counts for unresolved rows. Optional for older retry journals.
+    public let unrecognized: [String: ByteCounts]?
 
     public init(minute: Date, total: ByteCounts, apps: [AppIdentity: ByteCounts], network: NetworkKind, idle: Bool,
-                gap: RecordingGap? = nil) {
+                gap: RecordingGap? = nil, unrecognized: [String: ByteCounts]? = nil) {
         self.minute = minute
         self.total = total
         self.apps = apps
         self.network = network
         self.idle = idle
         self.gap = gap
+        self.unrecognized = unrecognized
     }
 }
 
@@ -47,6 +50,7 @@ public struct MinuteLedger: Sendable {
         var packets = PacketCounts.zero
         var apps: [AppIdentity: ByteCounts] = [:]
         var relays: [AppIdentity: ByteCounts] = [:]
+        var unrecognized: [String: ByteCounts] = [:]
     }
     private struct Reading {
         let time: Date
@@ -103,6 +107,9 @@ public struct MinuteLedger: Sendable {
                 }
                 for (app, bytes) in tick.apps { buckets[part, default: Bucket()].apps[app, default: .zero] += fraction(bytes) }
                 for (app, bytes) in tick.relays { buckets[part, default: Bucket()].relays[app, default: .zero] += fraction(bytes) }
+                for (name, bytes) in tick.unrecognized {
+                    buckets[part, default: Bucket()].unrecognized[name, default: .zero] += fraction(bytes)
+                }
             }
         }
         return close(before: tick.time.addingTimeInterval(-grace))
@@ -142,7 +149,9 @@ public struct MinuteLedger: Sendable {
         var apps: [AppIdentity: ByteCounts] = [:]
         for (id, bytes) in result.apps { apps[identities[id]!, default: .zero] += bytes }
         if !result.unexplained.isZero { apps[.unmatched, default: .zero] += result.unexplained }
-        return MinuteSummary(minute: key.minute, total: bucket.total, apps: apps, network: key.network, idle: idle[key.minute] ?? false)
+        return MinuteSummary(minute: key.minute, total: bucket.total, apps: apps, network: key.network,
+                             idle: idle[key.minute] ?? false,
+                             unrecognized: apps[.unresolved] == nil ? nil : bucket.unrecognized)
     }
 }
 

@@ -9,10 +9,6 @@ final class StatusItemController: NSObject {
     private let model: MonitorModel
     private let onClick: (NSStatusBarButton) -> Void
 
-    private static let speedFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
-    /// Fixed width for the speed, so the menu bar does not shuffle as the number changes.
-    private static let speedWidth = ceil(("888 KB/s" as NSString).size(withAttributes: [.font: speedFont]).width)
-
     init(model: MonitorModel, onClick: @escaping (NSStatusBarButton) -> Void) {
         self.model = model
         self.onClick = onClick
@@ -35,7 +31,7 @@ final class StatusItemController: NSObject {
 
     private var shownStep = -1
     private var shownAttention = false
-    private var shownSpeed: String?
+    private var shownRates: MenuBarRates?
 
     /// Called every second; touches the menu bar only when something visibly changed,
     /// so a quiet Mac costs next to nothing.
@@ -45,27 +41,68 @@ final class StatusItemController: NSObject {
         // from nudging the wave (and waking the menu bar) every second.
         let raw = model.menuLevel * Double(MenuBarWave.steps)
         let step = abs(raw - Double(shownStep)) >= 0.75 ? Int(raw.rounded()) : shownStep
-        let attention = model.warning != nil
-        if attention != shownAttention { button.toolTip = model.warning }
-        if step != shownStep || attention != shownAttention {
-            button.image = MenuBarWave.image(level: Double(step) / Double(MenuBarWave.steps), attention: attention)
+        let warning = model.warning
+        let attention = warning != nil
+        let rates = MenuBarRates(model.currentRate)
+        let visible = model.showSpeedInMenuBar ? rates : nil
+        if step != shownStep || attention != shownAttention || visible != shownRates {
+            let wave = MenuBarWave.image(level: Double(step) / Double(MenuBarWave.steps), attention: attention)
+            button.image = visible?.image(with: wave) ?? wave
             shownStep = step
             shownAttention = attention
+            shownRates = visible
         }
-        let speed = model.showSpeedInMenuBar ? FriendlyBytes.rate(UInt64(model.currentRate)) : nil
-        guard speed != shownSpeed else { return }
-        if let speed {
-            button.attributedTitle = NSAttributedString(string: speed, attributes: [.font: Self.speedFont])
-            if shownSpeed == nil {
-                button.imagePosition = .imageLeading
-                item.length = MenuBarWave.size.width + Self.speedWidth + 14
+        let description = [warning, rates.description].compactMap { $0 }.joined(separator: "\n")
+        if button.toolTip != description {
+            button.toolTip = description
+            button.setAccessibilityValue(description)
+        }
+    }
+}
+
+/// One template image keeps both lines aligned in the same compact slot
+/// and lets macOS apply the right contrast on any menu bar background.
+struct MenuBarRates: Equatable {
+    let down: String
+    let up: String
+
+    init(_ rate: ByteCounts) {
+        down = FriendlyBytes.rate(rate.down)
+        up = FriendlyBytes.rate(rate.up)
+    }
+
+    var description: String { "Download \(down), upload \(up)" }
+
+    func image(with wave: NSImage) -> NSImage {
+        let size = NSSize(width: wave.size.width + 70, height: 22)
+        let image = NSImage(size: size, flipped: false) { rect in
+            wave.draw(at: NSPoint(x: 0, y: 3), from: .zero, operation: .sourceOver, fraction: 1)
+            let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+            let style = NSMutableParagraphStyle()
+            style.alignment = .right
+            let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black,
+                                                            .paragraphStyle: style]
+            for (label, y, direction) in [(down, CGFloat(16.5), CGFloat(-1)), (up, 5.5, 1)] {
+                let x = wave.size.width + 7
+                let tip = y + direction * 3.5
+                let arrow = NSBezierPath()
+                arrow.move(to: NSPoint(x: x, y: y - direction * 3.5))
+                arrow.line(to: NSPoint(x: x, y: tip))
+                arrow.move(to: NSPoint(x: x - 2.5, y: tip - direction * 2.5))
+                arrow.line(to: NSPoint(x: x, y: tip))
+                arrow.line(to: NSPoint(x: x + 2.5, y: tip - direction * 2.5))
+                arrow.lineWidth = 1.25
+                arrow.lineCapStyle = .round
+                arrow.lineJoinStyle = .round
+                NSColor.black.setStroke()
+                arrow.stroke()
+                (label as NSString).draw(in: NSRect(x: x + 5, y: y - 6, width: rect.maxX - x - 5, height: 12),
+                                         withAttributes: attributes)
             }
-        } else {
-            button.title = ""
-            button.imagePosition = .imageOnly
-            item.length = NSStatusItem.variableLength
+            return true
         }
-        shownSpeed = speed
+        image.isTemplate = true
+        return image
     }
 }
 

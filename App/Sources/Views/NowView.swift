@@ -114,7 +114,7 @@ struct NowView: View {
         let live = model.liveApps.first { $0.id == hovered }
         let today = FriendlyBytes.format(hovered == MonitorModel.allApps.key ? model.today.total : (model.todayByApp[hovered]?.total ?? 0))
         if let live, live.rate >= 1_000 {
-            return "\(identity.displayName) · \(FriendlyBytes.rate(UInt64(live.rate))) now · \(today) today"
+            return "\(identity.displayName) · ↓ \(FriendlyBytes.rate(UInt64(live.down)))   ↑ \(FriendlyBytes.rate(UInt64(live.up))) · \(today) today"
         }
         return "\(identity.displayName) · \(today) today"
     }

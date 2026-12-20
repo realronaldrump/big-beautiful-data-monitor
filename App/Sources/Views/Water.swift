@@ -225,22 +225,43 @@ struct WaveSwitch<Key: Hashable>: View {
 }
 
 struct LiveSpeed: View {
-    let rate: Double
+    let rate: ByteCounts
+    var large = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
-        HStack(spacing: 7) {
-            Circle().fill(Color.lagoon)
-                .frame(width: 7, height: 7)
-                .shadow(color: .waveCyan.opacity(0.75), radius: 5)
-                .breathing(scale: 0.12, fade: 0.25, enabled: rate > 1000)
-            Text(FriendlyBytes.rate(UInt64(max(0, rate))))
-                .monospacedDigit()
-                .contentTransition(.numericText(value: rate))
-                .animation(.easeOut(duration: 0.28), value: rate)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: large ? 20 : 12) {
+                reading(rate.down, download: true)
+                Rectangle().fill(Color.lineInk.opacity(0.22)).frame(width: 1, height: large ? 34 : 28)
+                reading(rate.up, download: false)
+            }
+            .fixedSize()
+            VStack(alignment: .trailing, spacing: 3) {
+                reading(rate.down, download: true, compact: true)
+                reading(rate.up, download: false, compact: true)
+            }
         }
-        .font(.system(size: 13, weight: .semibold, design: .rounded))
-        .foregroundStyle(Color.lagoon)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Live speed, \(FriendlyBytes.rate(UInt64(max(0,rate))))")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Live network speeds")
+        .accessibilityValue("Download \(FriendlyBytes.rate(rate.down)), upload \(FriendlyBytes.rate(rate.up))")
+    }
+
+    private func reading(_ bytes: UInt64, download: Bool, compact: Bool = false) -> some View {
+        let layout = compact ? AnyLayout(HStackLayout(spacing: 4)) : AnyLayout(VStackLayout(spacing: 2))
+        return layout {
+            HStack(spacing: 3) {
+                Image(systemName: download ? "arrow.down" : "arrow.up").fontWeight(.bold)
+                if !compact { Text(download ? "Download" : "Upload") }
+            }
+            .font(.system(size: large ? 13 : 11, weight: .semibold, design: .rounded))
+            .foregroundStyle(download ? Color.lagoon : Color.violetInk)
+            Text(FriendlyBytes.rate(bytes))
+                .font(.system(size: large ? 21 : (compact ? 13 : 15), weight: .semibold, design: .rounded))
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.85)
+                .frame(width: large ? 115 : (compact ? 72 : 78), alignment: compact ? .trailing : .center)
+                .contentTransition(reduced ? .identity : .numericText(value: Double(bytes)))
+                .animation(reduced ? nil : .easeOut(duration: 0.18), value: bytes)
+        }
     }
 }

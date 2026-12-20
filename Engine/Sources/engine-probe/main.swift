@@ -298,6 +298,14 @@ func runReport() {
             print("  " + pad(usage.app.identity.displayName, 28) + both(usage.bytes) + String(format: "  %5.1f%%", share) + "   color \(color)")
         }
         print("")
+        if showPIDs {
+            let unrecognized = try database.unrecognizedSamples(in: day)
+            print("Unrecognized today, raw nettop samples before reconciliation:")
+            for (name, counts) in unrecognized.sorted(by: { $0.value.total > $1.value.total }) {
+                print("  " + pad(name, 28) + both(counts))
+            }
+            print("")
+        }
         print("Today by hour (the Day ring's petals):")
         for hour in try database.hours(in: day) {
             print("  \(hourFormat.string(from: hour.hour))  " + lpad(FriendlyBytes.format(hour.total.total), 8) + "   top app: \(hour.topApp?.identity.displayName ?? "–")")

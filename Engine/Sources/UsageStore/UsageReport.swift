@@ -75,7 +75,8 @@ public struct UsageReport: Sendable {
     public let grouping: Grouping
     public let appKey: String?
     public private(set) var all = UsageGroup()
-    /// Exclusive end of reconstructed usage, if this app's report includes older estimates.
+    /// Times covered by offline repairs. Older repairs recorded just the end.
+    public fileprivate(set) var estimateStart: Date?
     public fileprivate(set) var estimateEnd: Date?
     public fileprivate(set) var groups: [Date: UsageGroup] = [:]
     public fileprivate(set) var minutes: [Date: ByteCounts] = [:]
@@ -129,11 +130,17 @@ extension UsageDatabase {
                        appKey: String? = nil) throws -> UsageReport {
         try read { db in
             var report = UsageReport(interval, grouping: grouping, appKey: appKey, calendar: calendar)
-            if let appKey,
-               let end = try Int64.fetchOne(db, sql: "SELECT value FROM meta WHERE key = ?",
-                                            arguments: ["estimate_end." + appKey]),
-               Double(end) > interval.start.timeIntervalSince1970 {
-                report.estimateEnd = Date(timeIntervalSince1970: Double(end))
+            if let appKey {
+                let startKey = "estimate_start." + appKey, endKey = "estimate_end." + appKey
+                let rows = try Row.fetchAll(db, sql: "SELECT key, value FROM meta WHERE key IN (?, ?)",
+                                            arguments: [startKey, endKey])
+                let dates = Dictionary(uniqueKeysWithValues: rows.map {
+                    ($0["key"] as String, Date(timeIntervalSince1970: $0["value"]))
+                })
+                if let end = dates[endKey], end > interval.start, (dates[startKey] ?? .distantPast) < interval.end {
+                    report.estimateStart = dates[startKey]
+                    report.estimateEnd = end
+                }
             }
             let grouped = grouping != .period
             let time = grouped ? "u.hour" : "min(u.hour)"

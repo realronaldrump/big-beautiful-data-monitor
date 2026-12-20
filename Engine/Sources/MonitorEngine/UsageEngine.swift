@@ -18,6 +18,10 @@ public struct UsageTick: Sendable {
     public let secondsSinceInput: TimeInterval
     /// Non-nil for a counter delta across sleep or suspended sampling.
     public var gapStart: Date? = nil
+    /// Actual elapsed time between interface readings. Timer delivery can vary.
+    public var duration: TimeInterval = 1
+    /// Subset of apps[.unresolved], for local diagnosis only. Never add to totals.
+    var unrecognized: [String: ByteCounts] = [:]
 }
 
 /// Ties the sources together and emits a `UsageTick` every second on its own queue:
@@ -38,6 +42,7 @@ public final class UsageEngine: @unchecked Sendable {
     private var timer: DispatchSourceTimer?
     private var pendingApps: [AppIdentity: ByteCounts] = [:]
     private var pendingRelays: [AppIdentity: ByteCounts] = [:]
+    private var pendingUnrecognized: [String: ByteCounts] = [:]
     private var pendingSpan: DateInterval?
     private var lastSampleTime: Date?
     private var lastReading: Date?
@@ -46,6 +51,9 @@ public final class UsageEngine: @unchecked Sendable {
     public init(perAppInterval: Int = 1, resolver: ProcessResolver = ProcessResolver()) {
         self.resolver = resolver
         sampler = NettopSampler(interval: perAppInterval, queue: queue)
+        sampler.onBaseline = { [weak self] sample in
+            for row in sample.rows { _ = self?.resolver.resolve(pid: row.pid, nettopName: row.name) }
+        }
         sampler.onSample = { [weak self] sample, time in self?.receive(sample, at: time) }
         sampler.onStatus = { [weak self] status in
             guard let self else { return }
@@ -86,6 +94,7 @@ public final class UsageEngine: @unchecked Sendable {
             lastSampleTime = nil
             pendingApps = [:]
             pendingRelays = [:]
+            pendingUnrecognized = [:]
             pendingSpan = nil
         }
     }
@@ -109,18 +118,30 @@ public final class UsageEngine: @unchecked Sendable {
         let start = max(lastSampleTime ?? sampleBaseline ?? time, time.addingTimeInterval(-Double(sampler.interval * 2)))
         lastSampleTime = time
         var resolved: [(row: NettopRow, resolution: ProcessResolver.Resolution)] = []
-        for row in sample.rows where !row.bytes.isZero {
+        for row in sample.rows {
+            // A process can be idle now and gone by the time nettop reports
+            // its final bytes. Keep its verified owner even for zero rows.
             let resolution = resolver.resolve(pid: row.pid, nettopName: row.name)
+            guard !row.bytes.isZero else { continue }
             if resolution.isRelay {
                 pendingRelays[resolution.identity, default: .zero] += row.bytes
             } else {
                 pendingApps[resolution.identity, default: .zero] += row.bytes
+                if resolution.method == .unknown, let name = Self.diagnosticName(row.name) {
+                    pendingUnrecognized[name, default: .zero] += row.bytes
+                }
             }
             resolved.append((row, resolution))
         }
         let span = DateInterval(start: start, end: max(start, time))
         pendingSpan = pendingSpan.map { DateInterval(start: min($0.start, span.start), end: max($0.end, span.end)) } ?? span
         onResolvedRows?(resolved)
+    }
+
+    static func diagnosticName(_ name: String) -> String? {
+        guard !name.isEmpty, name.count <= 32, !name.contains("/"),
+              name.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+        return name
     }
 
     static func gapStart(previous: Date?, now: Date, resuming: Bool) -> Date? {
@@ -132,6 +153,7 @@ public final class UsageEngine: @unchecked Sendable {
         let delta = meter.sample()
         let now = Date()
         let gap = Self.gapStart(previous: lastReading, now: now, resuming: resuming)
+        let duration = lastReading.map { now.timeIntervalSince($0) } ?? 1
         lastReading = now
         if gap != nil {
             lastSampleTime = nil
@@ -147,10 +169,13 @@ public final class UsageEngine: @unchecked Sendable {
             appSpan: gap == nil ? pendingSpan : nil,
             network: gap == nil ? network.current : .other,
             secondsSinceInput: idle.secondsSinceInput(),
-            gapStart: gap
+            gapStart: gap,
+            duration: duration,
+            unrecognized: gap == nil ? pendingUnrecognized : [:]
         )
         pendingApps = [:]
         pendingRelays = [:]
+        pendingUnrecognized = [:]
         pendingSpan = nil
         onTick?(tick)
     }

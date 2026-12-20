@@ -188,6 +188,27 @@ func temporaryDatabaseURL() -> URL {
 }
 
 @Suite struct LiveBufferTests {
+    @Test func speedsUseElapsedTimeInEachDirectionAndResetAcrossGaps() {
+        let now = Date(timeIntervalSince1970: 2_000_000)
+        var buffer = LiveBuffer()
+        func append(_ offset: Double, _ duration: Double, down: UInt64, up: UInt64, gap: Date? = nil) {
+            buffer.append(UsageTick(time: now.addingTimeInterval(offset), total: ByteCounts(down: down, up: up),
+                                    packets: .zero, apps: [:], relays: [:], appSpan: nil, network: .wifi,
+                                    secondsSinceInput: 0, gapStart: gap, duration: duration))
+        }
+        #expect(buffer.currentRate(now: now) == .zero)
+        append(-5, 1, down: 999_000, up: 0)
+        append(-1, 1.25, down: 1_250, up: 250)
+        append(0, 1.25, down: 0, up: 2_250)
+        #expect(buffer.currentRate(now: now) == ByteCounts(down: 500, up: 1_000))
+        #expect(buffer.recent(1, now: now).last?.rate == ByteCounts(down: 0, up: 1_800))
+        #expect(buffer.currentRate(now: now.addingTimeInterval(3)) == .zero)
+        append(60, 60, down: 100_000_000, up: 500, gap: now)
+        #expect(buffer.currentRate(now: now.addingTimeInterval(60)) == .zero)
+        append(60.5, 0.5, down: 400, up: 0)
+        #expect(buffer.currentRate(now: now.addingTimeInterval(60.5)) == ByteCounts(down: 800, up: 0))
+    }
+
     @Test func keepsFifteenMinutesAtOneSecond() {
         var buffer = LiveBuffer()
         let start = Date(timeIntervalSince1970: 1_000_000)

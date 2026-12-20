@@ -60,7 +60,7 @@ struct BigNumberView: View {
                     .contentTransition(.opacity)
                 if let group {
                     let top = group.leader(scope)
-                    let unclear = group.unclear(scope).total
+                    let summary = group.attributionSummary(scope)
                     VStack(spacing: 3) {
                         if let top {
                             HStack(spacing: 5) {
@@ -70,9 +70,10 @@ struct BigNumberView: View {
                             }
                             .foregroundStyle(Color.deepInk)
                         }
-                        if unclear > 0 {
-                            Text("Source unclear · \(FriendlyBytes.format(unclear))")
+                        if let summary {
+                            Text(summary)
                                 .font(.system(size: max(11, captionSize - 1), design: .rounded))
+                                .lineLimit(1).minimumScaleFactor(0.84)
                                 .foregroundStyle(Color.softInk)
                         }
                     }
@@ -114,8 +115,7 @@ struct BigNumberView: View {
             if let top = group.leader(scope) {
                 parts += [top.identity.displayName, FriendlyBytes.detail(top.traffic[scope].total)]
             }
-            let unknown = group.unclear(scope)
-            if !unknown.isZero { parts.append("Source unclear \(FriendlyBytes.detail(unknown.total))") }
+            if let summary = group.attributionSummary(scope) { parts.append(summary) }
         }
         return parts.joined(separator: ", ")
     }

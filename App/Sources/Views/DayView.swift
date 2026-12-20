@@ -40,8 +40,8 @@ struct DayView: View {
                         VStack(alignment: .leading, spacing: 16) {
                             if let top = report.all.leader() {
                                 leadingApp(top, group: report.all, day: day)
-                            } else if !report.all.unclear().isZero {
-                                Label("Source unclear · \(FriendlyBytes.detail(report.all.unclear().total))", systemImage: "questionmark.circle")
+                            } else if let summary = report.all.attributionSummary() {
+                                Label(summary, systemImage: "questionmark.circle")
                                     .foregroundStyle(Color.softInk)
                             }
                             if current {
@@ -122,9 +122,10 @@ struct DayView: View {
                     Text(top.identity.kind == .app ? "Top app" : "Top service")
                         .font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(Color.lagoon)
                     Text(top.identity.displayName).font(.system(size: 19, weight: .bold, design: .rounded)).lineLimit(1)
-                    if !group.unclear().isZero {
-                        Text("Source unclear · \(FriendlyBytes.format(group.unclear().total))")
+                    if let summary = group.attributionSummary() {
+                        Text(summary)
                             .font(.system(size: 12, design: .rounded)).foregroundStyle(Color.softInk)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 0)

@@ -5,6 +5,8 @@ from collections import Counter
 from pathlib import Path
 
 import repair_backblaze as repair
+import repair_creative_cloud as adobe
+from datetime import datetime
 
 
 class BackblazeRepairTests(unittest.TestCase):
@@ -98,6 +100,35 @@ class BackblazeRepairTests(unittest.TestCase):
             b"5\t" + action + b"\t---\t20261101080059\t-\tu--\t-\t-\t-\t-\t-\t-\t1234\tunused\n"
             for action in (b"+", b"=", b"x", b"-")))
         self.assertEqual(repair.transfers(Path(self.folder.name), 1793520000), {1793520000: 1234})
+
+    def test_package_log_needs_a_completed_short_transfer(self):
+        lines = [
+            "12/12/26 16:08:59:900 | Going to download the file at /tmp/AdobeLightroom-mul.zip",
+            "12/12/26 16:09:04:000 | ********End********",
+            "12/12/26 16:10:04:000 | Going to download the file at /tmp/manifest.xml",
+            "12/12/26 16:10:09:000 | ********End********",
+            "12/12/26 16:12:04:000 | Going to download the file at /tmp/AdobeCameraRaw8.0All.zip",
+            "12/13/26 12:00:03:000 | ********End********",
+            "12/13/26 14:10:04:000 | Going to download the file at /tmp/AdobePhotoshop28-Core.zip",
+        ]
+        start = int(datetime(2026, 12, 12, 16, 8).timestamp())
+        self.assertEqual(adobe.package_minutes(lines), {start, start + 60})
+
+    def test_adobe_repairs_only_supported_downloads_and_preserves_backup_marker(self):
+        self.db.executescript("""
+            INSERT INTO meta VALUES ('estimate_end.com.backblaze.Backblaze', 1500);
+            UPDATE usage_minute SET bytes_down=20000000 WHERE app_id IN (1,2,3);
+            UPDATE usage_hour SET bytes_down=40000000 WHERE app_id IN (1,2,3);
+            INSERT INTO usage_minute VALUES (3720,1,3,10000000,1000);
+            UPDATE usage_hour SET bytes_down=50000000,bytes_up=3000 WHERE app_id=1;
+        """)
+        backup = adobe.repair(self.path, {3600, 3720}, apply=True)
+        self.assertTrue(backup.exists())
+        self.assertEqual(self.db.execute("""SELECT minute,bytes_down,bytes_up FROM usage_minute
+                                         JOIN apps ON apps.id=app_id WHERE key=?""", (adobe.APP,)).fetchall(),
+                         [(3600, 20000000, 1000)])
+        self.assertEqual(dict(self.db.execute("SELECT * FROM meta"))["estimate_end.com.backblaze.Backblaze"], 1500)
+        self.assertIsNone(adobe.repair(self.path, {3660}, apply=True))
 
 
 if __name__ == "__main__":

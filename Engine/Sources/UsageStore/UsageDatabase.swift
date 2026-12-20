@@ -171,6 +171,16 @@ public final class UsageDatabase: @unchecked Sendable {
             """, arguments: [hour, network, Int64(summary.total.down), Int64(summary.total.up),
                              idle ? Int64(summary.total.down) : 0, idle ? Int64(summary.total.up) : 0, idle ? 1 : 0])
 
+        if let unrecognized = summary.unrecognized {
+            for (name, raw) in unrecognized where !raw.isZero {
+                try db.execute(sql: """
+                    INSERT INTO unrecognized_minute VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT (minute, network, name) DO UPDATE SET
+                        raw_down = raw_down + excluded.raw_down, raw_up = raw_up + excluded.raw_up
+                    """, arguments: [minute, network, name, Int64(raw.down), Int64(raw.up)])
+            }
+        }
+
         for (app, bytes) in summary.apps where !bytes.isZero {
             let appID = try id(for: app, db)
             try db.execute(sql: """

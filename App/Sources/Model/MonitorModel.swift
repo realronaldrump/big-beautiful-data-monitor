@@ -58,7 +58,7 @@ final class MonitorModel {
     /// Apps moving data now, in a stable order (new arrivals join at the end).
     private(set) var liveApps: [LiveApp] = []
     private(set) var menuLevel: Double = 0
-    private(set) var currentRate: Double = 0
+    private(set) var currentRate = ByteCounts.zero
     /// False when `nettop`'s format changed after a macOS update: totals still work, apps do not.
     private(set) var perAppAvailable = true
     /// Bumps after each saved minute and after a reset, so history views reload.
@@ -141,7 +141,7 @@ final class MonitorModel {
             database = nil
         }
         recorder = UsageRecorder(engine: UsageEngine(perAppInterval: 10), database: database, retryURL: url)
-        showSpeedInMenuBar = UserDefaults.standard.bool(forKey: "showSpeedInMenuBar")
+        showSpeedInMenuBar = UserDefaults.standard.object(forKey: "showSpeedInMenuBar") as? Bool ?? true
         opensAtLogin = LoginItem.isEnabled
 
         recorder.onSaved = { [weak self] _ in
@@ -229,7 +229,7 @@ final class MonitorModel {
         liveApps = []
         ribbon = []
         menuLevel = 0
-        currentRate = 0
+        currentRate = .zero
         ribbonScale = Self.ribbonFloor
         detail = nil
         shownDay = Date()
@@ -279,9 +279,8 @@ final class MonitorModel {
         let live = recorder.live
 
         // Menu bar: the wave eases toward the last couple of seconds' activity.
-        let recent = live.recent(2.5, now: now)
-        currentRate = recent.isEmpty ? 0 : Double(recent.reduce(0) { $0 + $1.total.total }) / Double(recent.count)
-        menuLevel += (Self.level(forRate: currentRate) - menuLevel) * 0.45
+        currentRate = live.currentRate(now: now)
+        menuLevel += (Self.level(forRate: Double(currentRate.total)) - menuLevel) * 0.45
         onMenuBarChange?()
 
         let day = Calendar.current.dateInterval(of: .day, for: now)!
@@ -319,7 +318,8 @@ final class MonitorModel {
         let firstKnown = colors.compactMap { $0 }.last
         for (index, sample) in samples.enumerated() {
             for app in sample.apps.keys where identities[app.key] == nil { identities[app.key] = app }
-            points.append(RibbonPoint(time: sample.time, down: Double(sample.total.down), up: Double(sample.total.up),
+            let rate = sample.rate
+            points.append(RibbonPoint(time: sample.time, down: Double(rate.down), up: Double(rate.up),
                                       colorKey: perAppAvailable ? (colors[index] ?? firstKnown) : Self.allApps.key))
         }
         ribbon = points

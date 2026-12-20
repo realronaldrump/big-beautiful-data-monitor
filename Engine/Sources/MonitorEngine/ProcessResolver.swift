@@ -59,13 +59,26 @@ public final class ProcessResolver: @unchecked Sendable {
         "bzserv": "bzserv",
         "bzbmenu": "bzbmenu.app/Contents/MacOS/bzbmenu",
     ]
-    private static let backblaze: AppIdentity = {
-        let id = "com.backblaze.Backblaze"
-        let path = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)?.path
-        return AppIdentity(key: id, displayName: "Backblaze", kind: .app, bundleID: id, bundlePath: path)
+    private static let backblaze = installed("com.backblaze.Backblaze", name: "Backblaze")
+
+    // Creative Cloud runs its package downloader under launchd. "Setup" and
+    // "Install" are shared names, so only a verified location establishes ownership.
+    private static let adobeInstallerPaths: Set<String> = {
+        let root = "/Library/Application Support/Adobe/Adobe Desktop Common/HDBox/"
+        return [root + "Setup", root + "HDHelper", root + "Install.app/Contents/MacOS/Install",
+                root + "Adobe Update Helper.app/Contents/MacOS/Adobe Update Helper",
+                "/Library/PrivilegedHelperTools/com.adobe.acc.installer.v2"]
     }()
+    private static let creativeCloud = installed("com.adobe.acc.AdobeCreativeCloud", name: "Creative Cloud")
+    private static let python = installed("org.python.python", name: "Python")
+
+    private static func installed(_ id: String, name: String) -> AppIdentity {
+        let path = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)?.path
+        return AppIdentity(key: id, displayName: name, kind: .app, bundleID: id, bundlePath: path)
+    }
 
     private static func helperOwner(_ executable: String, path: String?) -> AppIdentity? {
+        if let path, adobeInstallerPaths.contains(path) { return creativeCloud }
         guard let relative = backblazeHelpers[executable] else { return nil }
         if let path, path != "/Library/Backblaze.bzpkg/" + relative { return nil }
         return backblaze
@@ -97,6 +110,11 @@ public final class ProcessResolver: @unchecked Sendable {
             if let matches = lock.withLock({ knownHelpers[nettopName] }),
                matches.count == 1, let app = matches.first {
                 return Resolution(identity: app, method: .enclosingBundle, executableName: nettopName)
+            }
+            // The Mac framework executable has the same name and bundle ID
+            // across Python versions. Never infer a terminal or other parent.
+            if nettopName == "Python", Self.python.bundlePath != nil {
+                return Resolution(identity: Self.python, method: .nameTable, executableName: nettopName)
             }
             if let named = FriendlyNames.lookup(truncated: nettopName) {
                 return Resolution(identity: named, method: .nameTable, executableName: nettopName)

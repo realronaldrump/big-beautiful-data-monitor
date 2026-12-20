@@ -17,10 +17,18 @@ struct PopoverView: View {
                 WaveMark()
                 Text("Data Monitor").font(.system(size: 14, weight: .bold, design: .rounded))
                 Spacer()
-                LiveSpeed(rate: model.currentRate)
+                HStack(spacing: 5) {
+                    Circle().fill(Color.lagoon).frame(width: 6, height: 6)
+                    Text("Live").font(.system(size: 12, weight: .medium, design: .rounded))
+                }.foregroundStyle(Color.lagoon)
             }
             .padding(.top, 16)
             .padding(.horizontal, 20)
+            LiveSpeed(rate: model.currentRate, large: true)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity)
+                .waterSurface(18)
+                .padding(.horizontal, 16)
             BigNumberView(bytes: model.today.total, caption: "Data used today", size: 54,
                           override: ribbonHover, group: model.todayGroup, breakdown: model.today)
                 .onTapGesture { model.showToday(); openWindow() }
@@ -140,7 +148,7 @@ struct SettingsMenu: View {
     var body: some View {
         Menu {
             Toggle("Open at login", isOn: $model.opensAtLogin)
-            Toggle("Show speed in menu bar", isOn: $model.showSpeedInMenuBar)
+            Toggle("Show download and upload speeds in menu bar", isOn: $model.showSpeedInMenuBar)
             Divider()
             Button("Reset data…", action: confirmReset)
             Divider()

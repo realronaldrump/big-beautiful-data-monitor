@@ -52,8 +52,9 @@ struct AppDetailView: View {
                     Text(identity.displayName).font(.system(size: 21, weight: .semibold, design: .rounded)).lineLimit(1)
                     if let explanation = identity.explanation {
                         Text(explanation).font(.caption).foregroundStyle(Color.softInk).fixedSize(horizontal: false, vertical: true)
-                    } else if let end = report?.estimateEnd, selectedHour.map({ $0 < end }) ?? true, !selected[scope].isZero {
-                        Text("Usage before \(end.formatted(date: .abbreviated, time: .shortened)) was estimated from backup times.")
+                    } else if let report, let end = report.estimateEnd, !selected[scope].isZero,
+                              selectedHour.map({ $0 >= (report.estimateStart ?? .distantPast) && $0 < end }) ?? true {
+                        Text(estimateNote(until: end))
                             .font(.caption).foregroundStyle(Color.softInk).fixedSize(horizontal: false, vertical: true)
                     } else if let part = current?.busiest {
                         Text(part == .night ? "Usually busiest at night" : "Usually busiest in the \(part.rawValue)")
@@ -100,6 +101,17 @@ struct AppDetailView: View {
                                   busiest: record.flatMap { try db.busiestPartOfDay(forApp: $0.id) })
             }
             if let result { data = result }
+        }
+    }
+
+    private func estimateNote(until end: Date) -> String {
+        switch selection.identity.key {
+        case "com.adobe.acc.AdobeCreativeCloud":
+            "Includes estimated downloads matched to Creative Cloud’s installation log."
+        case "system.help":
+            "Includes estimated downloads matched to Mac Help activity."
+        default:
+            "Usage before \(end.formatted(date: .abbreviated, time: .shortened)) was estimated from backup times."
         }
     }
 

@@ -205,6 +205,13 @@ func samples(_ events: [NettopEvent]) -> [NettopSample] {
 }
 
 @Suite struct FormattingTests {
+    @Test func speedReadoutsFitThroughUnitTransitions() {
+        #expect(FriendlyBytes.rate(0) == "0 KB/s")
+        #expect(FriendlyBytes.rate(825) == "0.8 KB/s")
+        #expect(FriendlyBytes.rate(999_600) == "1 MB/s")
+        #expect(FriendlyBytes.rate(1_345_000) == "1.3 MB/s")
+        #expect(FriendlyBytes.rate(999_999_999) == "1 GB/s")
+    }
     @Test func friendlyUnits() {
         #expect(FriendlyBytes.format(0) == "0 KB")
         #expect(FriendlyBytes.format(40) == "0.1 KB")
@@ -217,6 +224,32 @@ func samples(_ events: [NettopEvent]) -> [NettopSample] {
 }
 
 @Suite struct AttributionTests {
+    @Test func creativeCloudWorkersRequireAnAdobeLocation() throws {
+        let resolver = ProcessResolver()
+        let root = "/Library/Application Support/Adobe/Adobe Desktop Common/HDBox"
+        for name in ["Setup", "HDHelper", "Install.app/Contents/MacOS/Install",
+                     "Adobe Update Helper.app/Contents/MacOS/Adobe Update Helper"] {
+            let owner = try #require(resolver.appIdentity(containing: "\(root)/\(name)"))
+            #expect(owner.key == "com.adobe.acc.AdobeCreativeCloud")
+            #expect(owner.kind == .app && owner.isIdentified)
+            #expect(owner.displayName == "Creative Cloud")
+        }
+        #expect(resolver.appIdentity(containing: "/tmp/Setup") == nil)
+        #expect(resolver.appIdentity(containing: "\(root)/unrelated/Setup") == nil)
+        #expect(resolver.resolve(pid: .max, nettopName: "Setup").identity == .unresolved)
+    }
+
+    @Test func knownSystemHelpersRetainNamesAfterExit() {
+        let resolver = ProcessResolver()
+        for (name, label) in ["helpd": "Mac Help", "tipsd": "Tips", "appleaccountd": "Apple Account",
+                              "translationd": "Translation", "gh": "GitHub CLI",
+                              "node_repl": "Node.js", "adobe_licensing": "Adobe licensing"] {
+            let result = resolver.resolve(pid: .max, nettopName: name)
+            #expect(result.identity.displayName == label)
+            #expect(result.identity.kind == .system && result.identity.isIdentified)
+        }
+    }
+
     @Test func backupWorkersOutsideTheAppBelongToBackblaze() throws {
         let resolver = ProcessResolver()
         for worker in ["bztransmit", "bzfilelist", "bzbmenu.app/Contents/MacOS/bzbmenu"] {

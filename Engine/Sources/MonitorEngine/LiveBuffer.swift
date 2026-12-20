@@ -5,6 +5,8 @@ public struct LiveSample: Sendable {
     public let time: Date
     public let total: ByteCounts
     public let apps: [AppIdentity: ByteCounts]
+    public let duration: TimeInterval
+    public var rate: ByteCounts { total.perSecond(over: duration) }
 }
 
 /// The last 15 minutes at one-second resolution, in memory only.
@@ -23,7 +25,8 @@ public struct LiveBuffer: Sendable {
             self = LiveBuffer()
             return
         }
-        samples.append(LiveSample(time: tick.time, total: tick.total, apps: tick.apps))
+        guard tick.duration > 0, tick.duration.isFinite else { return }
+        samples.append(LiveSample(time: tick.time, total: tick.total, apps: tick.apps, duration: tick.duration))
         // Drop expired samples in batches rather than shifting the array every second.
         let cutoff = tick.time.addingTimeInterval(-Self.duration)
         while start < samples.count, samples[start].time <= cutoff { start += 1 }
@@ -38,6 +41,20 @@ public struct LiveBuffer: Sendable {
         let cutoff = now.addingTimeInterval(-seconds)
         let first = samples[start...].firstIndex { $0.time > cutoff } ?? samples.endIndex
         return samples[first...]
+    }
+
+    /// Smooth the most recent readings over their actual duration. Always use
+    /// the interface counters, including when per-app sampling is slower or offline.
+    public func currentRate(now: Date = Date()) -> ByteCounts {
+        let cutoff = now.addingTimeInterval(-2.5)
+        var total = ByteCounts.zero
+        var elapsed: TimeInterval = 0
+        for sample in samples[start...].reversed() {
+            guard sample.time > cutoff else { break }
+            total += sample.total
+            elapsed += sample.duration
+        }
+        return total.perSecond(over: elapsed)
     }
 
     /// Each app's bytes over the last `seconds`, busiest first.

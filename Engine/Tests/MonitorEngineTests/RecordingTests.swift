@@ -114,6 +114,30 @@ import Testing
         #expect(FriendlyNames.lookup("backupd-helper")?.displayName == "Time Machine")
     }
 
+    @Test func unresolvedDiagnosticsArePrivateToMinuteDetailAndNeverDoubleCount() throws {
+        #expect(UsageEngine.diagnosticName("/tmp/unknown") == nil)
+        #expect(UsageEngine.diagnosticName("helper\nargs") == nil)
+        #expect(UsageEngine.diagnosticName("Helper Tool") == "Helper Tool")
+        let db = try db()
+        let day = db.day(containing: noon)
+        let raw = ByteCounts(down: 3_000, up: 40)
+        var ledger = MinuteLedger()
+        let tick = UsageTick(time: noon.addingTimeInterval(10), total: raw, packets: .zero,
+                             apps: [.unresolved: raw], relays: [:], appSpan: nil, network: .wifi, secondsSinceInput: 0,
+                             unrecognized: ["Helper Tool": raw])
+        _ = ledger.add(tick)
+        let saved = ledger.close()
+        try db.save(saved + saved)
+        #expect(try db.unrecognizedSamples(in: day) == ["Helper Tool": raw + raw])
+        #expect(try db.report(in: day).all.total.bytes == raw + raw)
+        try db.runMaintenance(now: noon.addingTimeInterval(31 * 86400))
+        #expect(try db.unrecognizedSamples(in: day).isEmpty)
+        #expect(try db.report(in: day).all.unclear() == raw + raw)
+        try db.save(saved)
+        try db.reset()
+        #expect(try db.unrecognizedSamples(in: day).isEmpty)
+    }
+
     @Test func rotatingBackupWorkersHaveOneIdentityInLiveAndSavedHistory() throws {
         let database = try db()
         let resolver = ProcessResolver()
@@ -153,6 +177,12 @@ import Testing
         #expect(try database.report(in: day, appKey: key).estimateEnd == noon)
         #expect(try database.report(in: day, appKey: safari.key).estimateEnd == nil)
         #expect(try database.report(in: DateInterval(start: noon, duration: 3600), appKey: key).estimateEnd == nil)
+        try writer.write { db in
+            try db.execute(sql: "INSERT INTO meta VALUES (?, ?)",
+                           arguments: ["estimate_start." + key, Int64(noon.timeIntervalSince1970) - 3600])
+        }
+        #expect(try database.report(in: day, appKey: key).estimateStart == noon.addingTimeInterval(-3600))
+        #expect(try database.report(in: DateInterval(start: day.start, duration: 3600), appKey: key).estimateEnd == nil)
         try database.reset()
         #expect(try database.report(in: day, appKey: key).estimateEnd == nil)
     }

@@ -22,10 +22,11 @@ Pretty first, numbers on demand. If a screen looks like a dashboard, it is wrong
 
 ## The experience
 
-A custom wave header shows live speed and switches between Now, Day, Month and Apps. The selected section moves with a single aqua highlight.
+A custom wave header shows live download and upload speeds and switches between Now, Day, Month and Apps. The selected section moves with a single aqua highlight.
 
-1. **Menu bar.** A small monochrome wave that gently rises and falls with live activity. Optional setting: show the live speed beside it.
+1. **Menu bar.** A small monochrome wave gently rises and falls with live activity. Show download above upload in a fixed-width slot beside it. The user can hide the rates.
 2. **Popover.** Clicking the menu bar opens a frosted glass panel:
+   - Labeled live download and upload speeds with arrows, refreshed once a second from the actual elapsed time between readings
    - Today's total in large rounded numerals ("2.4 GB") labeled "Data used today", with the busiest app's name and icon beneath; hover for downloaded and uploaded totals
    - A live ribbon of the last 60 seconds, downloads flowing above a center line and uploads mirrored below
    - The 3 to 5 apps active right now as icons, each with a soft halo that pulses with its live usage
@@ -85,12 +86,20 @@ Backblaze Restore separate. For other processes, use the following lookup order.
 | mDNSResponder | Network housekeeping |
 | trustd | Security checks |
 
-Anything still unknown rolls into "Unrecognized apps" and is logged in debug builds only, never shown as a raw name. Cache results by process ID plus start time from `kern.proc.pid`, since IDs get reused. App icons come from `NSWorkspace`. System rows get simple SF Symbols.
+Match Creative Cloud’s package installers only at known Adobe locations. Include baseline and idle rows in
+the owner cache, using process ID plus start time from `kern.proc.pid`. Count only deltas. App icons come
+from `NSWorkspace`. System rows get simple SF Symbols.
+
+Anything still unknown rolls into “Unrecognized apps”. Keep the short name and raw counts locally for
+diagnostics until the minute expires or history is reset. Keep raw names out of the interface and show
+recording gaps separately from unidentified usage.
 
 The optional offline Backblaze repair uses local transfer receipts to estimate older usage.
 It keeps minute, hour, network and idle totals unchanged. It uses hourly evidence only where
 minute detail expired. Store the estimate cutoff in `meta` and show it on affected app details.
 Ordinary monitoring needs no access to Backblaze logs.
+An optional Creative Cloud repair matches large unresolved downloads to completed package transfers.
+Both repairs mark estimates in app details and verify the database before committing.
 
 ## Storage
 

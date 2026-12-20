@@ -22,6 +22,15 @@ public struct ByteCounts: Sendable, Hashable, Codable {
     public static func += (lhs: inout ByteCounts, rhs: ByteCounts) {
         lhs = lhs + rhs
     }
+
+    func perSecond(over elapsed: TimeInterval) -> ByteCounts {
+        guard elapsed.isFinite, elapsed > 0 else { return .zero }
+        func rate(_ amount: UInt64) -> UInt64 {
+            let value = (Double(amount) / elapsed).rounded()
+            return value < Double(UInt64.max) ? UInt64(value) : .max
+        }
+        return ByteCounts(down: rate(down), up: rate(up))
+    }
 }
 
 /// Friendly units: KB, MB or GB (decimal, like Finder) with at most one decimal.
@@ -50,6 +59,11 @@ public enum FriendlyBytes {
     }
 
     public static func rate(_ bytesPerSecond: UInt64) -> String {
-        format(bytesPerSecond) + "/s"
+        // Avoid briefly displaying "1000 KB/s" in a fixed-width menu bar slot.
+        switch bytesPerSecond {
+        case 999_500..<1_000_000: "1 MB/s"
+        case 999_500_000..<1_000_000_000: "1 GB/s"
+        default: format(bytesPerSecond) + "/s"
+        }
     }
 }

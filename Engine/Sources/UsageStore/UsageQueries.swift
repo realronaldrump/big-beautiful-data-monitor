@@ -79,6 +79,18 @@ extension UsageDatabase {
 
     // MARK: - Totals
 
+    /// Diagnostic subset of unrecognized traffic, before reconciliation.
+    /// Deleted with the owning minute, never rolled into hourly totals.
+    public func unrecognizedSamples(in interval: DateInterval) throws -> [String: ByteCounts] {
+        try read { db in
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT name, sum(raw_down) AS down, sum(raw_up) AS up
+                FROM unrecognized_minute WHERE minute >= ? AND minute < ? GROUP BY name
+                """, arguments: Self.bounds(interval))
+            return Dictionary(uniqueKeysWithValues: rows.map { ($0["name"] as String, ByteCounts($0)) })
+        }
+    }
+
     /// The true total for an interval (whole hours).
     public func total(in interval: DateInterval) throws -> ByteCounts {
         try read { db in
