@@ -200,6 +200,39 @@ func samples(_ events: [NettopEvent]) -> [NettopSample] {
 }
 
 @Suite struct AttributionTests {
+    @Test func backupWorkersOutsideTheAppBelongToBackblaze() throws {
+        let resolver = ProcessResolver()
+        for worker in ["bztransmit", "bzfilelist", "bzbmenu.app/Contents/MacOS/bzbmenu"] {
+            let owner = try #require(resolver.appIdentity(containing: "/Library/Backblaze.bzpkg/\(worker)"))
+            #expect(owner.key == "com.backblaze.Backblaze")
+            #expect(owner.bundleID == owner.key)
+            #expect(owner.displayName == "Backblaze")
+            #expect(owner.kind == .app && owner.isIdentified)
+        }
+        #expect(resolver.appIdentity(containing: "/tmp/bztransmit") == nil)
+        #expect(resolver.appIdentity(containing: "/Library/Backblaze.bzpkg/bzdata/bztransmit") == nil)
+        #expect(resolver.appIdentity(containing: "/Library/Backblaze.bzpkg/bztransmit-copy") == nil)
+        #expect(resolver.appIdentity(containing: "/Applications/BackblazeRestore.app/Contents/MacOS/BackblazeRestore")?.key != "com.backblaze.Backblaze")
+    }
+
+    @Test func exitedBackupWorkersAreRecognizedEvenOnTheFirstSample() {
+        let resolver = ProcessResolver()
+        for name in ["bztransmit", "bztransmit64", "bzfilelist", "bzserv", "bzbmenu"] {
+            let result = resolver.resolve(pid: .max, nettopName: name)
+            #expect(result.identity.key == "com.backblaze.Backblaze")
+            #expect(!result.isRelay)
+        }
+        for name in ["bz", "bztransmit-copy", "bzother", "backup", "curl"] {
+            #expect(resolver.resolve(pid: .max, nettopName: name).identity == .unresolved)
+        }
+    }
+
+    @Test func anExitedCodexToolIsNamedWithoutGuessingItsParentApp() {
+        let result = ProcessResolver().resolve(pid: .max, nettopName: "codex")
+        #expect(result.identity.displayName == "Codex CLI")
+        #expect(result.identity.kind == .system && result.identity.isIdentified)
+    }
+
     @Test func outermostAppWins() {
         let resolver = ProcessResolver()
         let chromeHelper = "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/1/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper"

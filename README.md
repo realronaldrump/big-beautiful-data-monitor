@@ -74,6 +74,11 @@ The same reconciliation runs for pending and saved minutes, separately for each 
 shares estimated packet headers by usage. Per-app amounts are estimates. Hotspot activity uses
 the expensive-path signal from macOS. While away uses minutes without keyboard or mouse input.
 
+Backblaze runs its upload workers outside the main app. The monitor recognizes their package
+paths and uses the installed Backblaze name and icon. If a worker finishes before the next
+sample, its exact helper name can still identify it. Backblaze Restore keeps its own history.
+An exited `codex` command with no known owner appears as Codex CLI.
+
 The top app is the busiest identifiable application. If none can be identified, a named service
 may appear instead. **Source unclear** includes these separate entries in the app list.
 
@@ -83,6 +88,27 @@ may appear instead. **Source unclear** includes these separate entries in the ap
   when observed, but has no known app, network or transfer time and never drives the live speed.
 - Older combined “Mac system” amounts stay under **Source unclear**. A gap in retained legacy
   minutes marks the first minute after a break. Its total cannot tell us how much moved during the break.
+
+### Recovering older Backblaze usage
+
+Earlier versions discarded the names of unidentified workers. On a Mac with old history,
+`Tools/repair_backblaze.py` can estimate past backup usage from local Backblaze transfer times
+and sizes. The monitor itself never reads backup logs. Reconstructed history appears under
+**Backblaze**, with a cutoff shown in app details. Later samples use live worker attribution.
+
+To preview a repair on an unrepaired database, run
+
+```bash
+/usr/bin/python3 -B Tools/repair_backblaze.py "$HOME/Library/Application Support/Big Beautiful Data Monitor/Usage.sqlite"
+```
+
+To apply it once, quit the monitor, add `--apply` to that command and reopen the app.
+The tool makes a verified SQLite snapshot in the database’s `Backups` folder before writing.
+It moves only supported upload-heavy activity out of the two old unknown categories. It skips
+recording gaps and keeps each network’s totals and while-away amounts intact. The repair
+doesn't save file names, and rerunning it leaves repaired history unchanged.
+
+### Other measurement details
 
 Unusual activity compares an app with the preceding week’s recorded days at the same point in the day.
 It requires three recorded days, a nonzero baseline, at least double its average and at least 100 MB extra.

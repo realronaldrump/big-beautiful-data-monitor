@@ -52,6 +52,9 @@ struct AppDetailView: View {
                     Text(identity.displayName).font(.system(size: 21, weight: .semibold, design: .rounded)).lineLimit(1)
                     if let explanation = identity.explanation {
                         Text(explanation).font(.caption).foregroundStyle(Color.softInk).fixedSize(horizontal: false, vertical: true)
+                    } else if let end = report?.estimateEnd, selectedHour.map({ $0 < end }) ?? true, !selected[scope].isZero {
+                        Text("Usage before \(end.formatted(date: .abbreviated, time: .shortened)) was estimated from backup times.")
+                            .font(.caption).foregroundStyle(Color.softInk).fixedSize(horizontal: false, vertical: true)
                     } else if let part = current?.busiest {
                         Text(part == .night ? "Usually busiest at night" : "Usually busiest in the \(part.rawValue)")
                             .font(.callout).foregroundStyle(Color.softInk)

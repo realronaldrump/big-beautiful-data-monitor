@@ -114,6 +114,49 @@ import Testing
         #expect(FriendlyNames.lookup("backupd-helper")?.displayName == "Time Machine")
     }
 
+    @Test func rotatingBackupWorkersHaveOneIdentityInLiveAndSavedHistory() throws {
+        let database = try db()
+        let resolver = ProcessResolver()
+        var ledger = MinuteLedger()
+        let day = database.day(containing: noon)
+        for offset in 1...2 {
+            let worker = resolver.resolve(pid: Int32.max - Int32(offset), nettopName: "bztransmit")
+            let usage = UsageTick(time: noon.addingTimeInterval(Double(offset * 10)),
+                                  total: .init(down: 105, up: 10_000), packets: .zero,
+                                  apps: [worker.identity: .init(down: 100, up: 10_000)],
+                                  relays: [:], appSpan: nil, network: .hotspot, secondsSinceInput: 600)
+            _ = ledger.add(usage)
+        }
+        let preview = UsageReport(day, grouping: .hour, calendar: calendar).adding(ledger.openMinutes)
+        try database.save(ledger.close())
+        let saved = try database.report(in: day, grouping: .hour)
+        for report in [preview, saved] {
+            let top = try #require(report.all.leader())
+            #expect(top.id == "com.backblaze.Backblaze")
+            #expect(top.traffic.bytes == ByteCounts(down: 200, up: 20_000))
+            #expect(top.traffic.hotspot == top.traffic.bytes && top.traffic.idle == top.traffic.bytes)
+            #expect(report.all.unclear() == ByteCounts(down: 10, up: 0))
+            #expect(report.groups[noon]?.leader()?.id == top.id)
+        }
+    }
+
+    @Test func repairNoteIsLimitedToTheAffectedAppAndTimeRange() throws {
+        let url = temporaryDatabaseURL()
+        let database = try UsageDatabase(url: url, calendar: calendar)
+        let writer = try DatabaseQueue(path: url.path)
+        let key = "com.backblaze.Backblaze"
+        try writer.write { db in
+            try db.execute(sql: "INSERT INTO meta VALUES (?, ?)",
+                           arguments: ["estimate_end." + key, Int64(noon.timeIntervalSince1970)])
+        }
+        let day = database.day(containing: noon)
+        #expect(try database.report(in: day, appKey: key).estimateEnd == noon)
+        #expect(try database.report(in: day, appKey: safari.key).estimateEnd == nil)
+        #expect(try database.report(in: DateInterval(start: noon, duration: 3600), appKey: key).estimateEnd == nil)
+        try database.reset()
+        #expect(try database.report(in: day, appKey: key).estimateEnd == nil)
+    }
+
     @Test func bothOccurrencesOfOneAMSurvive() throws {
         let database = try db()
         let first = Date(timeIntervalSince1970: 1_793_516_400)

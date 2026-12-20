@@ -67,6 +67,9 @@ enum FriendlyNames {
     static let airplay = AppIdentity.system("airplay", "AirPlay", symbol: "airplayvideo")
 
     static let table: [String: AppIdentity] = [
+        // Also installed separately from the desktop app. When its owner is gone,
+        // identify the command without assuming which app launched it.
+        "codex": .system("codex", "Codex CLI", symbol: "terminal"),
         "nsurlsessiond": .system("background", "Background transfers", symbol: "arrow.down.circle"),
         "cloudd": iCloud,
         "bird": iCloud,

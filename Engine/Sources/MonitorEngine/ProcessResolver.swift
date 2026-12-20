@@ -7,6 +7,7 @@ public final class ProcessResolver: @unchecked Sendable {
     public enum Method: String, Sendable {
         case responsibleApp = "responsible app"
         case enclosingBundle = "enclosing bundle"
+        case appHelper = "app helper"
         case parentProcess = "parent process"
         case nameTable = "name table"
         case unknown = "unknown"
@@ -48,6 +49,28 @@ public final class ProcessResolver: @unchecked Sendable {
     private var knownHelpers: [String: Set<AppIdentity>] = [:]
     private var relayBundles: [String: Bool] = [:]
 
+    // launchd runs these workers outside Backblaze.app. Allow only exact package
+    // paths while a worker is alive. After exit nettop may have just its name.
+    private static let backblazeHelpers = [
+        "bztransmit": "bztransmit",
+        "bztransmit64": "bztransmit64",
+        "bzfilelist": "bzfilelist",
+        "bzfilelist64": "bzfilelist64",
+        "bzserv": "bzserv",
+        "bzbmenu": "bzbmenu.app/Contents/MacOS/bzbmenu",
+    ]
+    private static let backblaze: AppIdentity = {
+        let id = "com.backblaze.Backblaze"
+        let path = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)?.path
+        return AppIdentity(key: id, displayName: "Backblaze", kind: .app, bundleID: id, bundlePath: path)
+    }()
+
+    private static func helperOwner(_ executable: String, path: String?) -> AppIdentity? {
+        guard let relative = backblazeHelpers[executable] else { return nil }
+        if let path, path != "/Library/Backblaze.bzpkg/" + relative { return nil }
+        return backblaze
+    }
+
     /// Called once per unknown process in debug builds, so the name table can grow.
     public var logUnknown: (@Sendable (String) -> Void)?
 
@@ -68,6 +91,9 @@ public final class ProcessResolver: @unchecked Sendable {
             if let last = lock.withLock({ recent[pid] }), last.nettopName == nettopName {
                 return last.resolution
             }
+            if let owner = Self.helperOwner(nettopName, path: nil) {
+                return Resolution(identity: owner, method: .appHelper, executableName: nettopName)
+            }
             if let matches = lock.withLock({ knownHelpers[nettopName] }),
                matches.count == 1, let app = matches.first {
                 return Resolution(identity: app, method: .enclosingBundle, executableName: nettopName)
@@ -83,8 +109,9 @@ public final class ProcessResolver: @unchecked Sendable {
             return cached
         }
 
-        var resolution = resolveUncached(pid: pid, info: info, nettopName: nettopName)
-        resolution.isRelay = Self.executablePath(pid).map(isRelay(executablePath:)) ?? false
+        let path = Self.executablePath(pid)
+        var resolution = resolveUncached(pid: pid, info: info, nettopName: nettopName, path: path)
+        resolution.isRelay = path.map(isRelay(executablePath:)) ?? false
         if resolution.method == .unknown { logUnknown?("\(resolution.executableName) (pid \(pid))") }
 
         lock.lock()
@@ -106,9 +133,12 @@ public final class ProcessResolver: @unchecked Sendable {
         return name.count >= 6 && (name == displayName || name == String(prefix.prefix(15)) || name.hasPrefix(prefix + " "))
     }
 
-    private func resolveUncached(pid: pid_t, info: KernelProcessInfo, nettopName: String) -> Resolution {
-        let path = Self.executablePath(pid)
+    private func resolveUncached(pid: pid_t, info: KernelProcessInfo, nettopName: String, path: String?) -> Resolution {
         let executable = path.map { ($0 as NSString).lastPathComponent } ?? (info.name.isEmpty ? nettopName : info.name)
+
+        if let owner = Self.helperOwner(executable, path: path) {
+            return Resolution(identity: owner, method: .appHelper, executableName: executable)
+        }
 
         // An app launched from another app owns its own network traffic. Keep
         // shared framework helpers eligible for the responsible-app lookup.
@@ -153,6 +183,8 @@ public final class ProcessResolver: @unchecked Sendable {
     /// reverse-DNS component of the path (system extensions live outside their app, e.g.
     /// `io.tailscale.ipn.macsys.network-extension` belongs to `io.tailscale.ipn.macsys`).
     func appIdentity(containing path: String) -> AppIdentity? {
+        // A worker can itself be the responsible process or parent of another helper.
+        if let owner = Self.helperOwner((path as NSString).lastPathComponent, path: path) { return owner }
         // Small helper apps tucked inside system frameworks (such as IMTransferAgent.app) are not
         // apps a person would recognize; they fall through to the friendly name table instead.
         if Self.isInsideSystemFramework(path) { return nil }

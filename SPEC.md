@@ -65,7 +65,10 @@ Before writing the parser, run `man nettop` on the target Mac to confirm flag na
 
 ## Naming apps
 
-Raw data names helper processes, not apps, so attribution is the difference between "Google Chrome Helper (Renderer)" and a Chrome icon. `nettop` also truncates names, so always resolve by process ID. Try these in order and stop at the first hit:
+`nettop` can truncate helper names. Resolve by process ID and check dedicated helpers installed
+outside their app first. Match Backblaze’s backup workers by exact package path, or by exact
+worker name when the path is unavailable. Group them under `com.backblaze.Backblaze` and keep
+Backblaze Restore separate. For other processes, use the following lookup order.
 
 1. **Responsible app.** The private `responsibility_get_pid_responsible_for_pid` function, loaded with `dlsym`, is how Activity Monitor groups helpers under their app. It should map Safari's WebKit networking process to Safari; verify this.
 2. **Enclosing app bundle.** Get the executable path with `proc_pidpath` and take the outermost `.app` in it. Chrome's helpers live inside Google Chrome.app, so they roll up.
@@ -82,7 +85,12 @@ Raw data names helper processes, not apps, so attribution is the difference betw
 | mDNSResponder | Network housekeeping |
 | trustd | Security checks |
 
-Anything still unknown rolls into "Unrecognized apps" and is logged in debug builds only, never shown as a raw name. Cache results by process ID plus start time (`proc_pidinfo`), since IDs get reused. App icons come from `NSWorkspace`; system rows get simple SF Symbols.
+Anything still unknown rolls into "Unrecognized apps" and is logged in debug builds only, never shown as a raw name. Cache results by process ID plus start time from `kern.proc.pid`, since IDs get reused. App icons come from `NSWorkspace`. System rows get simple SF Symbols.
+
+The optional offline Backblaze repair uses local transfer receipts to estimate older usage.
+It keeps minute, hour, network and idle totals unchanged. It uses hourly evidence only where
+minute detail expired. Store the estimate cutoff in `meta` and show it on affected app details.
+Ordinary monitoring needs no access to Backblaze logs.
 
 ## Storage
 
