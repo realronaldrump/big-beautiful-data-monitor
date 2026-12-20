@@ -71,6 +71,9 @@ enum FriendlyNames {
         // identify the command without assuming which app launched it.
         "codex": .system("codex", "Codex CLI", symbol: "terminal"),
         "gh": .system("github-cli", "GitHub CLI", symbol: "terminal"),
+        "git-remote-http": .system("git", "Git", symbol: "terminal"),
+        "git-remote-https": .system("git", "Git", symbol: "terminal"),
+        "git": .system("git", "Git", symbol: "terminal"),
         "node_repl": .system("node", "Node.js", symbol: "terminal"),
         "node": .system("node", "Node.js", symbol: "terminal"),
         "adobe_licensing_helper": .system("adobe-licensing", "Adobe licensing", symbol: "key"),
@@ -80,6 +83,10 @@ enum FriendlyNames {
         "translationd": .system("translation", "Translation", symbol: "character.bubble"),
         "replicatord": .system("device-sync", "Widget and iPhone sync", symbol: "iphone"),
         "mstreamd": .system("shared-albums", "Photos shared albums", symbol: "photo.on.rectangle"),
+        "rtcreportingd": diagnostics,
+        "CategoriesService": appleServices,
+        "com.apple.CloudDocs.iCloudDriveFileProvider": iCloud,
+        "com.apple.iCloudHelper": iCloud,
         "wifip2pd": nearby,
         "wifivelocityd": housekeeping,
         "nesessionmanager": housekeeping,
@@ -174,12 +181,17 @@ enum FriendlyNames {
     ]
 
     static func lookup(_ executableName: String) -> AppIdentity? {
-        table[executableName]
+        if let named = table[executableName] { return named }
+        // Some system helpers report the launch service label instead of their
+        // executable (for example com.apple.geod). Only accept exact aliases.
+        let prefix = "com.apple."
+        guard executableName.hasPrefix(prefix) else { return nil }
+        return table[String(executableName.dropFirst(prefix.count))]
     }
 
     /// `nettop` truncates names to 15 characters; match a truncated name against the table.
     static func lookup(truncated name: String) -> AppIdentity? {
-        if let exact = table[name] { return exact }
+        if let exact = lookup(name) { return exact }
         guard name.count >= 15 else { return nil }
         let matches = Set(table.compactMap { $0.key.hasPrefix(name) ? $0.value : nil })
         return matches.count == 1 ? matches.first : nil
