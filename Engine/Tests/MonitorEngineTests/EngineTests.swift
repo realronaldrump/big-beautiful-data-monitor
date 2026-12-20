@@ -243,7 +243,8 @@ func samples(_ events: [NettopEvent]) -> [NettopSample] {
         let resolver = ProcessResolver()
         for (name, label) in ["helpd": "Mac Help", "tipsd": "Tips", "appleaccountd": "Apple Account",
                               "translationd": "Translation", "gh": "GitHub CLI",
-                              "node_repl": "Node.js", "adobe_licensing": "Adobe licensing"] {
+                              "node_repl": "Node.js", "adobe_licensing": "Adobe licensing",
+                              "replicatord": "Widget and iPhone sync", "mstreamd": "Photos shared albums"] {
             let result = resolver.resolve(pid: .max, nettopName: name)
             #expect(result.identity.displayName == label)
             #expect(result.identity.kind == .system && result.identity.isIdentified)
