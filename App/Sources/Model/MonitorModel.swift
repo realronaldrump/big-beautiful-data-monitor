@@ -177,6 +177,7 @@ final class MonitorModel {
 
     func start() {
         if let records = try? recorder.database?.allApps() {
+            recorder.engine.resolver.rememberApps(records.map(\.identity))
             visuals.preload(records)
             for record in records { identities[record.identity.key] = record.identity }
         }

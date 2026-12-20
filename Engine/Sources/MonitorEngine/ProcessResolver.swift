@@ -89,6 +89,24 @@ public final class ProcessResolver: @unchecked Sendable {
 
     public init() {}
 
+    /// A short-lived app can quit before the first sample after a relaunch.
+    /// Keep exact, unambiguous app names from verified bundle records. Avoid
+    /// truncated names, shared installer names and general-purpose commands.
+    public func rememberApps(_ apps: [AppIdentity]) {
+        let generic = Set(["helper", "installer", "install", "setup", "updater", "update", "python", "python3",
+                           "terminal", "command", "launcher", "service", "agent", "renderer", "browser"])
+        lock.withLock {
+            for app in apps where app.kind == .app && app.bundleID != nil {
+                let name = app.displayName
+                guard (6..<15).contains(name.utf8.count), !generic.contains(name.lowercased()),
+                      FriendlyNames.lookup(name) == nil,
+                      let path = app.bundlePath, (path as NSString).lastPathComponent == name + ".app",
+                      !Self.isInsideSystemFramework(path) else { continue }
+                knownHelpers[name, default: []].insert(app)
+            }
+        }
+    }
+
     /// The private `responsibility_get_pid_responsible_for_pid`, which Activity Monitor
     /// uses to group helpers under their app. Nil if a future macOS removes it.
     private static let responsibleFor: (@convention(c) (pid_t) -> pid_t)? = {

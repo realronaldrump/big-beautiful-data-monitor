@@ -224,6 +224,20 @@ func samples(_ events: [NettopEvent]) -> [NettopSample] {
 }
 
 @Suite struct AttributionTests {
+    @Test func rememberedAppsRequireExactUnambiguousNames() {
+        func app(_ name: String, id: String) -> AppIdentity {
+            AppIdentity(key: id, displayName: name, kind: .app, bundleID: id, bundlePath: "/Applications/\(name).app")
+        }
+        let resolver = ProcessResolver()
+        let client = app("AdobeGCClient", id: "com.adobe.gcclient")
+        resolver.rememberApps([client, app("Installer", id: "example.installer"), app("Toolbox Example", id: "example.long")])
+        #expect(resolver.resolve(pid: .max, nettopName: "AdobeGCClient").identity == client)
+        #expect(resolver.resolve(pid: .max, nettopName: "Installer").identity == .unresolved)
+        #expect(resolver.resolve(pid: .max, nettopName: "Toolbox Example").identity == .unresolved)
+        resolver.rememberApps([app("AdobeGCClient", id: "another.owner")])
+        #expect(resolver.resolve(pid: .max, nettopName: "AdobeGCClient").identity == .unresolved)
+    }
+
     @Test func creativeCloudWorkersRequireAnAdobeLocation() throws {
         let resolver = ProcessResolver()
         let root = "/Library/Application Support/Adobe/Adobe Desktop Common/HDBox"
